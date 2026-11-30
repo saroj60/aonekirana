@@ -51,11 +51,72 @@ export const LocationModal: React.FC = () => {
     }
   }, [isLocationModalOpen, selectedLocation, hasUserConfirmedLocation]);
 
-  // Robust Reverse Geocoding with Backend Proxy & OpenStreetMap Nominatim
+  // Robust Reverse Geocoding: Google Geocoding API -> Backend Proxy -> OpenStreetMap Nominatim -> Local fallback
   const reverseGeocode = async (lat: number, lon: number): Promise<string> => {
-    // 1. Try backend proxy first (avoids browser CORS & adds proper User-Agent)
+    const googleKey =
+      (typeof window !== 'undefined' && localStorage.getItem('aone_google_maps_api_key')) ||
+      import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
+      '';
+
+    // 1. Try Google Maps Geocoding API first when configured
+    if (googleKey && googleKey.trim().length > 10) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        const gRes = await fetch(
+          `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lon}&key=${encodeURIComponent(googleKey.trim())}`,
+          { signal: controller.signal }
+        );
+        clearTimeout(timeoutId);
+
+        if (gRes.ok) {
+          const gData = await gRes.json();
+          if (gData.status === 'OK' && Array.isArray(gData.results) && gData.results.length > 0) {
+            // Prefer a street/neighborhood result over a raw Plus Code if available
+            const preferred =
+              gData.results.find((r: any) => !r.types?.includes('plus_code')) || gData.results[0];
+            const components = preferred.address_components || [];
+            const getComp = (type: string) =>
+              components.find((c: any) => c.types?.includes(type))?.long_name || '';
+
+            const route = getComp('route');
+            const sublocality =
+              getComp('sublocality_level_1') || getComp('sublocality') || getComp('neighborhood');
+            const locality = getComp('locality') || getComp('administrative_area_level_2');
+            const landmarkComp =
+              getComp('point_of_interest') || getComp('establishment') || getComp('premise');
+
+            const parts = [route, sublocality, locality].filter(Boolean);
+            const cleanAddress =
+              parts.length > 0
+                ? parts.join(', ')
+                : (preferred.formatted_address || '').replace(/,\s*Nepal$/i, '');
+
+            if (cleanAddress && isRealAddress(cleanAddress)) {
+              setAddress(cleanAddress);
+              if (landmarkComp && !landmark) {
+                setLandmark(landmarkComp);
+              }
+              setGpsStatus('success');
+              setGpsMessage(`Location: ${cleanAddress}`);
+              return cleanAddress;
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Google reverse-geocode notice:', err);
+      }
+    }
+
+    // 2. Try backend proxy (avoids browser CORS & adds proper User-Agent)
     try {
-      const backendRes = await fetch(`${API_BASE_URL}/location/reverse-geocode?lat=${lat}&lon=${lon}`);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      const backendRes = await fetch(
+        `${API_BASE_URL}/location/reverse-geocode?lat=${lat}&lon=${lon}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timeoutId);
       if (backendRes.ok) {
         const data = await backendRes.json();
         if (data.success && data.address && isRealAddress(data.address)) {
@@ -234,94 +295,136 @@ export const LocationModal: React.FC = () => {
     setGpsStatus('detecting');
     setGpsMessage('Detecting your GPS position...');
 
-    // Tier 1: Browser GPS
-    const tryGps = (): Promise<{ lat: number; lon: number } | null> => {
-      return new Promise((resolve) => {
-        if (!('geolocation' in navigator)) {
-          resolve(null);
-          return;
-        }
-
-        // Fast attempt
-        navigator.geolocation.getCurrentPosition(
-          (pos) => {
-            resolve({
-              lat: pos.coords.latitude,
-              lon: pos.coords.longitude
-            });
-          },
-          (err) => {
-            console.warn('Browser GPS notice (fast):', err.code, err.message);
-            // High accuracy fallback attempt
-            navigator.geolocation.getCurrentPosition(
-              (pos2) => {
-                resolve({
-                  lat: pos2.coords.latitude,
-                  lon: pos2.coords.longitude
-                });
-              },
-              (err2) => {
-                console.warn('Browser GPS notice (high-acc):', err2.code, err2.message);
-                resolve(null);
-              },
-              { enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 }
-            );
-          },
-          { enableHighAccuracy: false, timeout: 3500, maximumAge: 60000 }
-        );
-      });
-    };
-
-    // Tier 2: IP Network Geolocation
-    const tryIp = async (): Promise<{ lat: number; lon: number } | null> => {
-      try {
-        const res = await fetch('https://ipwho.is/');
-        if (res.ok) {
-          const data = await res.json();
-          if (data && data.success && data.latitude && data.longitude) {
-            return {
-              lat: Number(data.latitude),
-              lon: Number(data.longitude)
-            };
+    try {
+      // Tier 1: Browser GPS (requires HTTPS or localhost)
+      const tryGps = (): Promise<{ lat: number; lon: number; error?: string }> => {
+        return new Promise((resolve) => {
+          if (!('geolocation' in navigator)) {
+            resolve({ lat: 0, lon: 0, error: 'unsupported' });
+            return;
           }
+          if (typeof window !== 'undefined' && !window.isSecureContext) {
+            resolve({ lat: 0, lon: 0, error: 'insecure_context' });
+            return;
+          }
+
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              resolve({
+                lat: pos.coords.latitude,
+                lon: pos.coords.longitude
+              });
+            },
+            (err) => {
+              console.warn('Browser GPS notice (fast):', err.code, err.message);
+              // Do not retry if user explicitly denied permission
+              if (err.code === 1) {
+                resolve({ lat: 0, lon: 0, error: 'permission_denied' });
+                return;
+              }
+              // High accuracy fallback attempt for timeout/unavailable
+              navigator.geolocation.getCurrentPosition(
+                (pos2) => {
+                  resolve({
+                    lat: pos2.coords.latitude,
+                    lon: pos2.coords.longitude
+                  });
+                },
+                (err2) => {
+                  console.warn('Browser GPS notice (high-acc):', err2.code, err2.message);
+                  resolve({
+                    lat: 0,
+                    lon: 0,
+                    error: err2.code === 1 ? 'permission_denied' : 'unavailable'
+                  });
+                },
+                { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
+              );
+            },
+            { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
+          );
+        });
+      };
+
+      // Tier 2: IP Network Geolocation (with timeouts and secondary fallback)
+      const tryIp = async (): Promise<{ lat: number; lon: number } | null> => {
+        const fetchWithTimeout = async (url: string, ms = 4000) => {
+          const controller = new AbortController();
+          const id = setTimeout(() => controller.abort(), ms);
+          try {
+            const res = await fetch(url, { signal: controller.signal });
+            return res;
+          } finally {
+            clearTimeout(id);
+          }
+        };
+
+        try {
+          const res = await fetchWithTimeout('https://ipwho.is/');
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.success && data.latitude && data.longitude) {
+              return { lat: Number(data.latitude), lon: Number(data.longitude) };
+            }
+          }
+        } catch (e) {
+          console.warn('ipwho.is notice:', e);
         }
-      } catch (e) {
-        console.warn('IP location fetch notice:', e);
+
+        try {
+          const res2 = await fetchWithTimeout('https://ipapi.co/json/');
+          if (res2.ok) {
+            const data2 = await res2.json();
+            if (data2 && data2.latitude && data2.longitude) {
+              return { lat: Number(data2.latitude), lon: Number(data2.longitude) };
+            }
+          }
+        } catch (e) {
+          console.warn('ipapi.co notice:', e);
+        }
+
+        return null;
+      };
+
+      let targetLat = 27.6616;
+      let targetLon = 85.3532;
+      let detectionMethod = 'Tikathali Hub';
+
+      // 1. Try GPS
+      const gpsResult = await tryGps();
+      if (!gpsResult.error && gpsResult.lat && gpsResult.lon) {
+        targetLat = gpsResult.lat;
+        targetLon = gpsResult.lon;
+        detectionMethod = 'Device GPS';
+      } else {
+        // 2. Try IP
+        if (gpsResult.error === 'permission_denied') {
+          setGpsMessage('Location permission denied. Using network location...');
+        } else if (gpsResult.error === 'insecure_context') {
+          setGpsMessage('GPS requires HTTPS or localhost. Using network location...');
+        } else {
+          setGpsMessage('GPS unavailable. Detecting area via network IP...');
+        }
+        const ipData = await tryIp();
+        if (ipData) {
+          targetLat = ipData.lat;
+          targetLon = ipData.lon;
+          detectionMethod = 'Network IP';
+        }
       }
-      return null;
-    };
 
-    let targetLat = 27.6616;
-    let targetLon = 85.3532;
-    let detectionMethod = 'Tikathali Hub';
+      setCoords({ lat: targetLat, lon: targetLon });
 
-    // 1. Try GPS
-    const gpsCoords = await tryGps();
-    if (gpsCoords) {
-      targetLat = gpsCoords.lat;
-      targetLon = gpsCoords.lon;
-      detectionMethod = 'Device GPS';
-    } else {
-      // 2. Try IP
-      setGpsMessage('GPS unavailable. Detecting area via network IP...');
-      const ipData = await tryIp();
-      if (ipData) {
-        targetLat = ipData.lat;
-        targetLon = ipData.lon;
-        detectionMethod = 'Network IP';
+      if (mapInstanceRef.current && markerRef.current) {
+        mapInstanceRef.current.flyTo([targetLat, targetLon], 16, { duration: 1 });
+        markerRef.current.setLatLng([targetLat, targetLon]);
       }
+
+      setGpsMessage(`Resolving street & area (${detectionMethod})...`);
+      await reverseGeocode(targetLat, targetLon);
+    } finally {
+      setIsDetectingGps(false);
     }
-
-    setCoords({ lat: targetLat, lon: targetLon });
-
-    if (mapInstanceRef.current && markerRef.current) {
-      mapInstanceRef.current.flyTo([targetLat, targetLon], 16, { duration: 1 });
-      markerRef.current.setLatLng([targetLat, targetLon]);
-    }
-
-    setGpsMessage(`Resolving street & area (${detectionMethod})...`);
-    await reverseGeocode(targetLat, targetLon);
-    setIsDetectingGps(false);
   };
 
   // Quick select neighborhood chip

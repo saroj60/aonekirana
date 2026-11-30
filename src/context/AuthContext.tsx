@@ -10,6 +10,7 @@ export interface UserProfile {
   fullName: string;
   phone: string;
   address: string;
+  landmark?: string;
   role: 'customer' | 'admin' | 'rider';
   email?: string;
 }
@@ -27,8 +28,8 @@ interface AuthContextType {
   session: Session | null;
   isLoading: boolean;
   isConfigured: boolean;
-  registerCustomer: (name: string, phone: string, password?: string, address?: string) => Promise<AuthResponse>;
-  loginCustomer: (phoneOrEmail: string, password?: string) => Promise<AuthResponse>;
+  registerCustomer: (name: string, phone: string, address?: string, landmark?: string) => Promise<AuthResponse>;
+  loginCustomer: (phoneOrEmail: string) => Promise<AuthResponse>;
   signIn: (emailOrPhone: string, password?: string) => Promise<{ success: boolean; error?: string }>;
   signUp: (emailOrPhone: string, password?: string, fullName?: string, phone?: string, address?: string) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
@@ -125,14 +126,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [isConfigured]);
 
   /**
-   * Register customer by Name and Phone number
+   * Register customer by Name, Phone number, Address, and Landmark (passwordless)
    */
   const registerCustomer = async (
     name: string,
     phone: string,
-    password = 'password123',
-    address = 'Ward 5, Tikathali Chowk, Lalitpur'
+    address = 'Ward 5, Tikathali Chowk, Lalitpur',
+    landmark = ''
   ): Promise<AuthResponse> => {
+    const cleanAddress = address.trim() || 'Ward 5, Tikathali Chowk, Lalitpur';
+    const cleanLandmark = landmark.trim();
+    const fullAddress = cleanLandmark ? `${cleanAddress} (${cleanLandmark})` : cleanAddress;
+
     try {
       const res = await fetch(`${API_BASE_URL}/auth/customer/register`, {
         method: 'POST',
@@ -142,8 +147,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         body: JSON.stringify({
           name: name.trim(),
           phone: phone.trim(),
-          password,
-          address: address.trim()
+          address: fullAddress,
+          landmark: cleanLandmark
         })
       });
 
@@ -165,12 +170,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: data.user.id,
         fullName: data.user.name,
         phone: data.user.phone,
-        address: data.user.address,
+        address: data.user.address || fullAddress,
+        landmark: cleanLandmark,
         role: data.user.role || 'customer'
       };
 
       setProfile(newProfile);
       localStorage.setItem('aone_kirana_user_profile', JSON.stringify(newProfile));
+      localStorage.setItem('aone_customer_name', newProfile.fullName);
+      localStorage.setItem('aone_customer_phone', newProfile.phone);
       customerService.saveRegisteredCustomer(newProfile);
 
       return {
@@ -185,27 +193,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: `local-${Date.now()}`,
         fullName: name.trim(),
         phone: phone.trim(),
-        address: address.trim(),
+        address: fullAddress,
+        landmark: cleanLandmark,
         role: 'customer'
       };
       setProfile(newProfile);
       localStorage.setItem('aone_kirana_user_profile', JSON.stringify(newProfile));
+      localStorage.setItem('aone_customer_name', newProfile.fullName);
+      localStorage.setItem('aone_customer_phone', newProfile.phone);
       customerService.saveRegisteredCustomer(newProfile);
       return {
         success: true,
-        message: `Welcome to Aone Kirana, ${name}! Registered successfully.`,
+        message: `Welcome to Aone Kirana, ${name}! Account created.`,
         user: newProfile
       };
     }
   };
 
   /**
-   * Login customer by Phone or Email
+   * Login customer by Phone or Email (passwordless)
    */
-  const loginCustomer = async (phoneOrEmail: string, password = ''): Promise<AuthResponse> => {
+  const loginCustomer = async (phoneOrEmail: string): Promise<AuthResponse> => {
     try {
       const isEmail = phoneOrEmail.includes('@');
-      const payload: any = { password };
+      const payload: any = {};
       if (isEmail) {
         payload.email = phoneOrEmail.trim();
       } else {
@@ -261,8 +272,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   /**
    * Sign In wrapper
    */
-  const signIn = async (emailOrPhone: string, password = '') => {
-    const res = await loginCustomer(emailOrPhone, password);
+  const signIn = async (emailOrPhone: string) => {
+    const res = await loginCustomer(emailOrPhone);
     return {
       success: res.success,
       error: res.error
@@ -274,14 +285,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    */
   const signUp = async (
     emailOrPhone: string,
-    password = '',
+    _password = '',
     fullName = '',
     phone = '',
-    address = 'Ward 5, Tikathali Chowk, Lalitpur'
+    address = 'Ward 5, Tikathali Chowk, Lalitpur',
+    landmark = ''
   ) => {
     const resolvedName = fullName.trim() || 'New Customer';
     const resolvedPhone = phone.trim() || (emailOrPhone.includes('@') ? '' : emailOrPhone.trim());
-    const res = await registerCustomer(resolvedName, resolvedPhone, password, address);
+    const res = await registerCustomer(resolvedName, resolvedPhone, address, landmark);
     return {
       success: res.success,
       error: res.error

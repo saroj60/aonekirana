@@ -36,7 +36,6 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 import { DesktopHeader } from './components/desktop/DesktopHeader';
 import { DesktopLeftSidebar, DesktopNav } from './components/desktop/DesktopLeftSidebar';
 import { DesktopRightCart } from './components/desktop/DesktopRightCart';
-import { DeliveryPartnerPortal } from './components/delivery-portal/DeliveryPartnerPortal';
 import { Bike, Navigation, Package, ShoppingBag, X, Clock } from 'lucide-react';
 import { Product, Order } from './data/mockData';
 
@@ -71,7 +70,6 @@ const MainApp: React.FC = () => {
   const [isHouseholdPageOpen, setIsHouseholdPageOpen] = useState(false);
   const [isBabyCarePageOpen, setIsBabyCarePageOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [isDeliveryPortalOpen, setIsDeliveryPortalOpen] = useState(false);
   const [dismissedOrderId, setDismissedOrderId] = useState<string | null>(null);
   const [isBottomNavVisible, setIsBottomNavVisible] = useState(true);
   const lastScrollYRef = React.useRef(0);
@@ -115,18 +113,10 @@ const MainApp: React.FC = () => {
   const { activeOrder, setActiveOrder, isAdminMode, setIsAdminMode, products, orders } = useOrders();
   const { isAuthModalOpen, setIsAuthModalOpen } = useAuth();
 
-  // Auto-detect /admin or /delivery path or hash on initial load
+  // Auto-detect /admin path or hash on initial load
   React.useEffect(() => {
     if (window.location.pathname.startsWith('/admin') || window.location.hash.startsWith('#admin')) {
       setIsAdminMode(true);
-    }
-    if (
-      window.location.pathname.startsWith('/delivery') ||
-      window.location.hash.startsWith('#delivery') ||
-      window.location.pathname.startsWith('/rider') ||
-      window.location.hash.startsWith('#rider')
-    ) {
-      setIsDeliveryPortalOpen(true);
     }
   }, []);
 
@@ -372,7 +362,6 @@ const MainApp: React.FC = () => {
                   {activeNav === 'account' && (
                     <AccountView
                       onOpenAdmin={() => setIsAdminMode(true)}
-                      onOpenDeliveryPortal={() => setIsDeliveryPortalOpen(true)}
                     />
                   )}
                 </div>
@@ -401,7 +390,6 @@ const MainApp: React.FC = () => {
             setSearchTerm={setSearchTerm}
             onOpenAccount={() => setActiveNav('account')}
             onOpenAdmin={() => setIsAdminMode(true)}
-            onOpenDeliveryPortal={() => setIsDeliveryPortalOpen(true)}
           />
 
           {/* Search Result Overlay if searching */}
@@ -504,7 +492,6 @@ const MainApp: React.FC = () => {
                 }}
                 onShopNow={handleShopNow}
                 onOpenAdmin={() => setIsAdminMode(true)}
-                onOpenDeliveryPortal={() => setIsDeliveryPortalOpen(true)}
               />
 
               {/* Center Column: Main Content */}
@@ -567,7 +554,6 @@ const MainApp: React.FC = () => {
                 {activeNav === 'account' && (
                   <AccountView
                     onOpenAdmin={() => setIsAdminMode(true)}
-                    onOpenDeliveryPortal={() => setIsDeliveryPortalOpen(true)}
                   />
                 )}
               </main>
@@ -610,7 +596,7 @@ const MainApp: React.FC = () => {
       )}
 
       {/* Floating Bottom Cart Pill (Zepto / Blinkit style with product logos & count) */}
-      {!currentTracking && !isAdminMode && !isDeliveryPortalOpen && !isCheckoutOpen && (
+      {!currentTracking && !isAdminMode && !isCheckoutOpen && (
         <FloatingCartBar
           isCategoryPageOpen={
             isFruitsVegPageOpen ||
@@ -628,7 +614,7 @@ const MainApp: React.FC = () => {
       )}
 
       {/* Floating Active Order Live Tracker Bar (Only appears after placing an order) */}
-      {!currentTracking && !isAdminMode && !isDeliveryPortalOpen && liveOrder && liveOrder.id !== dismissedOrderId && (
+      {!currentTracking && !isAdminMode && liveOrder && liveOrder.id !== dismissedOrderId && (
         <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-lg w-[94%] sm:w-auto animate-fadeIn">
           <div className="relative w-full sm:w-auto bg-slate-900/95 hover:bg-slate-900 text-white pl-3.5 pr-3 py-2.5 rounded-2xl shadow-2xl border border-purple-500/40 backdrop-blur-md flex items-center justify-between gap-3 sm:gap-4 transition">
             {/* Dismiss 'X' Button */}
@@ -734,18 +720,6 @@ const MainApp: React.FC = () => {
 
       {isAdminMode && (
         <AdminDashboard onClose={() => setIsAdminMode(false)} />
-      )}
-
-      {isDeliveryPortalOpen && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900">
-          <DeliveryPartnerPortal
-            onClose={() => setIsDeliveryPortalOpen(false)}
-            onOpenAdmin={() => {
-              setIsDeliveryPortalOpen(false);
-              setIsAdminMode(true);
-            }}
-          />
-        </div>
       )}
 
       {isAuthModalOpen && (

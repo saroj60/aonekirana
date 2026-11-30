@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Lock, User, Phone, CheckCircle2, AlertCircle, Sparkles, ArrowRight, ShieldCheck } from 'lucide-react';
+import { X, MapPin, Navigation, User, Phone, CheckCircle2, AlertCircle, Sparkles, ArrowRight, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 interface AuthModalProps {
@@ -11,14 +11,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
   const { registerCustomer, loginCustomer } = useAuth();
   const [mode, setMode] = useState<'signin' | 'signup'>(initialMode);
   
-  // Registration fields: Name and Number
+  // Registration fields: Name, Phone, Address, Landmark (no password)
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
+  const [address, setAddress] = useState('');
+  const [landmark, setLandmark] = useState('');
   
-  // Sign-in fields: Number and Password
+  // Sign-in field: Mobile Number only
   const [loginPhone, setLoginPhone] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
 
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -51,14 +51,24 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
       return;
     }
 
+    if (!address.trim()) {
+      setErrorMsg('Please enter your delivery address.');
+      return;
+    }
+
+    if (!landmark.trim()) {
+      setErrorMsg('Please enter a nearby landmark for easy delivery.');
+      return;
+    }
+
     setLoading(true);
 
     try {
       const res = await registerCustomer(
         fullName.trim(),
         phone.trim(),
-        password.trim() || '123456',
-        'Ward 5, Tikathali Chowk, Lalitpur'
+        address.trim(),
+        landmark.trim()
       );
 
       if (res.success) {
@@ -81,15 +91,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (!loginPhone.trim()) {
-      setErrorMsg('Please enter your registered mobile number.');
+    if (!loginPhone.trim() || loginPhone.length !== 10) {
+      setErrorMsg('Please enter your 10-digit registered mobile number.');
       return;
     }
 
     setLoading(true);
 
     try {
-      const res = await loginCustomer(loginPhone.trim(), loginPassword.trim());
+      const res = await loginCustomer(loginPhone.trim());
 
       if (res.success) {
         setSuccessMsg(res.message || 'Logged in successfully!');
@@ -249,19 +259,37 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
               </p>
             </div>
 
-            {/* Optional Password or PIN */}
+            {/* Address Field */}
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center justify-between">
-                <span>Password / PIN (Optional)</span>
-                <span className="text-[10px] text-brand-700 font-medium">Default: 123456</span>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                Delivery Address <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
-                  type="password"
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  placeholder="Create a password or 4-digit PIN"
+                  type="text"
+                  required
+                  value={address}
+                  onChange={e => setAddress(e.target.value)}
+                  placeholder="e.g. Ward 5, Tikathali, Lalitpur"
+                  className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-700 transition"
+                />
+              </div>
+            </div>
+
+            {/* Landmark Field */}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
+                Landmark <span className="text-rose-500">*</span>
+              </label>
+              <div className="relative">
+                <Navigation className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <input
+                  type="text"
+                  required
+                  value={landmark}
+                  onChange={e => setLandmark(e.target.value)}
+                  placeholder="e.g. Near Krishna Temple / Water Tank"
                   className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-700 transition"
                 />
               </div>
@@ -270,14 +298,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
             {/* Register Submit Button */}
             <button
               type="submit"
-              disabled={loading || phone.length < 10 || !fullName.trim()}
+              disabled={loading || phone.length < 10 || !fullName.trim() || !address.trim() || !landmark.trim()}
               className="w-full mt-2 py-3 bg-brand-700 hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-md shadow-brand-700/20 active:scale-98 transition flex items-center justify-center gap-2"
             >
               {loading ? (
                 <span className="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               ) : (
                 <>
-                  <span>Register Account</span>
+                  <span>Create Account</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
@@ -312,23 +340,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
                   placeholder="98XXXXXXXX"
                   maxLength={10}
                   className="w-full pl-20 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 tracking-wider focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-700 transition"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1.5 flex items-center justify-between">
-                <span>Password / PIN</span>
-                <span className="text-[10px] text-slate-400">Default: 123456</span>
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="password"
-                  value={loginPassword}
-                  onChange={e => setLoginPassword(e.target.value)}
-                  placeholder="Enter your password or PIN"
-                  className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-700 transition"
                 />
               </div>
             </div>
