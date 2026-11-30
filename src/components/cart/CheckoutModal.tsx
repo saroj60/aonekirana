@@ -48,8 +48,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ onClose, onSuccess
       return false;
     }
 
-    // Nepal phone validation: 10 digits
-    const phoneClean = trimmedPhone.replace(/\D/g, '');
+    // Nepal phone validation: 10 digits (accepts +977 prefix too)
+    const phoneClean = trimmedPhone.replace(/\D/g, '').slice(-10);
     if (phoneClean.length !== 10) {
       setContactError('Please enter a valid 10-digit mobile number (e.g. 98XXXXXXXX)');
       return false;
@@ -85,13 +85,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ onClose, onSuccess
     setIsSubmitting(true);
 
     try {
+      const baseAddress = selectedLocation.address || selectedLocation.name || profile?.address || 'Tikathali, Lalitpur';
+      const landmarkPart = selectedLocation.landmark ? ` (Landmark: ${selectedLocation.landmark})` : '';
+      const extraPart = specificAddress.trim() ? `, ${specificAddress.trim()}` : '';
+
       await placeOrder({
         items: cart,
         subtotal,
         deliveryFee,
         total: finalTotal,
-        deliveryAddress: `${selectedLocation.address || selectedLocation.name}${selectedLocation.landmark ? ` (Landmark: ${selectedLocation.landmark})` : ''}${specificAddress ? `, ${specificAddress}` : ''}`,
-        customerPhone: customerPhone.trim(),
+        deliveryAddress: `${baseAddress}${landmarkPart}${extraPart}`,
+        customerPhone: customerPhone.trim().replace(/\D/g, '').slice(-10),
         customerName: customerName.trim(),
         paymentMethod,
         deliverySlot,
@@ -102,6 +106,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ onClose, onSuccess
       onSuccess();
     } catch (err) {
       console.error('Checkout error:', err);
+      setContactError('Failed to place order. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -259,11 +264,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ onClose, onSuccess
 
             <input
               type="text"
-              required
               value={specificAddress}
               onChange={e => setSpecificAddress(e.target.value)}
               className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:border-brand-600"
-              placeholder="House number, Tol, or nearby Landmark"
+              placeholder="House number, Tol, or nearby Landmark (optional)"
             />
 
             {/* Single Store Hub Coverage Badge */}
@@ -350,31 +354,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ onClose, onSuccess
               <span className="text-lg font-black text-brand-700">Rs. {finalTotal}</span>
             </div>
 
-            {isContactSaved && !isEditingContact ? (
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="w-full py-3 bg-brand-700 hover:bg-brand-800 active:scale-98 disabled:opacity-50 text-white rounded-2xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2"
-              >
-                {isSubmitting ? (
-                  <span>Placing your order...</span>
-                ) : (
-                  <>
-                    <CreditCard className="w-4 h-4" />
-                    <span>Place Order (Rs. {finalTotal})</span>
-                  </>
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleSaveContact}
-                className="w-full py-3 bg-brand-700 hover:bg-brand-800 active:scale-98 text-white rounded-2xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2"
-              >
-                <Save className="w-4 h-4" />
-                <span>Save Name & Number to Place Order</span>
-              </button>
+            {contactError && (
+              <div className="mb-3 text-xs text-rose-600 bg-rose-50 px-3 py-2 rounded-xl border border-rose-200 flex items-center gap-1.5">
+                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                <span>{contactError}</span>
+              </div>
             )}
+
+            <button
+              type="submit"
+              disabled={isSubmitting || cart.length === 0}
+              className="w-full py-3 bg-brand-700 hover:bg-brand-800 active:scale-98 disabled:opacity-50 text-white rounded-2xl font-bold text-sm shadow-md transition flex items-center justify-center gap-2"
+            >
+              {isSubmitting ? (
+                <span>Placing your order...</span>
+              ) : (
+                <>
+                  <CreditCard className="w-4 h-4" />
+                  <span>Place Order (Rs. {finalTotal})</span>
+                </>
+              )}
+            </button>
 
             <p className="text-[10px] text-center text-slate-400 mt-2 flex items-center justify-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-brand-600" />

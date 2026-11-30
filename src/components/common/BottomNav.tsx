@@ -61,7 +61,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 
   return (
     <div
-      className={`fixed bottom-0 left-0 right-0 z-40 max-w-[430px] mx-auto bg-white/98 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] transition-all duration-300 ease-in-out transform ${
+      className={`fixed bottom-0 left-0 right-0 z-40 max-w-lg mx-auto bg-white/98 backdrop-blur-md border-t border-slate-200/90 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] transition-all duration-300 ease-in-out transform ${
         visible
           ? 'translate-y-0 opacity-100 pointer-events-auto'
           : 'translate-y-full opacity-0 pointer-events-none'

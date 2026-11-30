@@ -96,7 +96,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const refreshOrders = useCallback(async () => {
     try {
       const dbOrders = await fetchOrdersFromDb();
-      if (Array.isArray(dbOrders)) {
+      if (Array.isArray(dbOrders) && dbOrders.length > 0) {
         setOrders(dbOrders);
         localStorage.setItem('aone_kirana_orders', JSON.stringify(dbOrders));
       }

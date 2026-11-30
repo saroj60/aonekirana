@@ -244,8 +244,8 @@ const MainApp: React.FC = () => {
     <div className="min-h-screen bg-slate-100/90 text-slate-800 flex flex-col font-sans">
       {/* MOBILE APP VIEW (Active on screens < 1024px) */}
       {isMobileScreen && (
-        <div className="flex-1 flex justify-center bg-slate-100/70 min-h-screen">
-          <div className="w-full max-w-lg bg-white min-h-screen flex flex-col shadow-xl sm:border-x sm:border-slate-200/80 relative">
+        <div className="flex-1 flex justify-center bg-slate-100/70 min-h-screen overflow-x-hidden">
+          <div className="w-full max-w-lg bg-white min-h-screen flex flex-col shadow-xl sm:border-x sm:border-slate-200/80 relative overflow-x-hidden pb-24">
             {/* If Fruit & Vegetable page is open */}
             {isFruitsVegPageOpen ? (
               <div className="flex-1 flex flex-col">

@@ -23,11 +23,14 @@ export const createOrderInDb = async (payload: CreateOrderPayload): Promise<Orde
   // 1. Persist directly to Express / MongoDB backend
   const baseUrl = getApiBaseUrl();
   try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 3000);
     const res = await fetch(`${baseUrl}/orders`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
+      signal: controller.signal,
       body: JSON.stringify({
         customerName: payload.customerName,
         customerPhone: payload.customerPhone,
@@ -52,11 +55,13 @@ export const createOrderInDb = async (payload: CreateOrderPayload): Promise<Orde
     });
 
     if (res.ok) {
+      clearTimeout(timeoutId);
       const json = await res.json();
       if (json.success && json.data) {
         return json.data;
       }
     }
+    clearTimeout(timeoutId);
   } catch (err) {
     console.warn('Backend order API not responding, falling back:', err);
   }
@@ -77,7 +82,7 @@ export const createOrderInDb = async (payload: CreateOrderPayload): Promise<Orde
     customerPhone: payload.customerPhone,
     customerName: payload.customerName,
     paymentMethod: payload.paymentMethod,
-    status: 'New',
+    status: 'Placed',
     createdAt: new Date().toISOString()
   };
 

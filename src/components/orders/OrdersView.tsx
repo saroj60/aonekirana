@@ -2,6 +2,7 @@ import React from 'react';
 import { Package, Clock, CheckCircle2, ChevronRight, RotateCcw, Truck } from 'lucide-react';
 import { useOrders } from '../../context/OrderContext';
 import { useCart } from '../../context/CartContext';
+import { useAuth } from '../../context/AuthContext';
 import { Order } from '../../data/mockData';
 
 interface OrdersViewProps {
@@ -11,6 +12,15 @@ interface OrdersViewProps {
 export const OrdersView: React.FC<OrdersViewProps> = ({ onTrackOrder }) => {
   const { orders } = useOrders();
   const { addToCart, setIsCartOpen } = useCart();
+  const { user, profile } = useAuth();
+
+  // Only show orders belonging to the currently signed-in customer (or current guest phone)
+  const activePhone = (profile?.phone || localStorage.getItem('aone_customer_phone') || '').replace(/\D/g, '').slice(-10);
+  const userOrders = orders.filter(order => {
+    if (user?.id && (order as any).userId === user.id) return true;
+    const orderPhone = (order.customerPhone || '').replace(/\D/g, '').slice(-10);
+    return Boolean(activePhone && orderPhone && activePhone === orderPhone);
+  });
 
   const handleReorder = (order: Order) => {
     order.items.forEach(item => {
@@ -34,7 +44,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onTrackOrder }) => {
       <h2 className="text-xl font-bold text-slate-900 mb-1">Your Orders</h2>
       <p className="text-xs text-slate-500 mb-4">Track active deliveries and reorder grocery essentials</p>
 
-      {orders.length === 0 ? (
+      {userOrders.length === 0 ? (
         <div className="text-center py-12 bg-white rounded-3xl p-6 border border-slate-200/80 shadow-sm">
           <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center text-slate-400 mx-auto mb-3">
             <Package className="w-7 h-7" />
@@ -46,7 +56,7 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onTrackOrder }) => {
         </div>
       ) : (
         <div className="space-y-3">
-          {orders.map(order => (
+          {userOrders.map(order => (
             <div
               key={order.id}
               className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 p-4 shadow-sm hover:shadow-md transition"

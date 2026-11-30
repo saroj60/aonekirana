@@ -139,11 +139,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const fullAddress = cleanLandmark ? `${cleanAddress} (${cleanLandmark})` : cleanAddress;
 
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
       const res = await fetch(`${API_BASE_URL}/auth/customer/register`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
+        signal: controller.signal,
         body: JSON.stringify({
           name: name.trim(),
           phone: phone.trim(),
@@ -151,6 +154,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           landmark: cleanLandmark
         })
       });
+      clearTimeout(timeoutId);
 
       const data = await res.json();
 
@@ -201,6 +205,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('aone_kirana_user_profile', JSON.stringify(newProfile));
       localStorage.setItem('aone_customer_name', newProfile.fullName);
       localStorage.setItem('aone_customer_phone', newProfile.phone);
+      try {
+        const localUsers = JSON.parse(localStorage.getItem('aone_kirana_local_users') || '[]');
+        const filtered = Array.isArray(localUsers)
+          ? localUsers.filter((u: any) => u.phone !== newProfile.phone)
+          : [];
+        localStorage.setItem('aone_kirana_local_users', JSON.stringify([newProfile, ...filtered]));
+      } catch { /* ignore */ }
       customerService.saveRegisteredCustomer(newProfile);
       return {
         success: true,
@@ -223,13 +234,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         payload.phone = phoneOrEmail.trim();
       }
 
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
       const res = await fetch(`${API_BASE_URL}/auth/customer/login`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
+        signal: controller.signal,
         body: JSON.stringify(payload)
       });
+      clearTimeout(timeoutId);
 
       const data = await res.json();
 
@@ -254,6 +269,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       setProfile(userProfile);
       localStorage.setItem('aone_kirana_user_profile', JSON.stringify(userProfile));
+      localStorage.setItem('aone_customer_name', userProfile.fullName);
+      localStorage.setItem('aone_customer_phone', userProfile.phone);
 
       return {
         success: true,
@@ -261,10 +278,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user: userProfile
       };
     } catch (err: any) {
-      console.warn('Backend login failed, fallback:', err);
+      console.warn('Backend login failed, checking local users:', err);
+      try {
+        const cleanPhone = phoneOrEmail.replace(/\D/g, '').slice(-10);
+        const localUsers = JSON.parse(localStorage.getItem('aone_kirana_local_users') || '[]');
+        const matched = Array.isArray(localUsers)
+          ? localUsers.find(
+              (c: any) =>
+                (c.phone && c.phone.replace(/\D/g, '').slice(-10) === cleanPhone) ||
+                (c.email && c.email.toLowerCase() === phoneOrEmail.trim().toLowerCase())
+            )
+          : null;
+
+        if (matched) {
+          const userProfile: UserProfile = {
+            id: matched.id || `local-${cleanPhone}`,
+            fullName: matched.fullName || matched.name || 'Customer',
+            phone: matched.phone || cleanPhone,
+            address: matched.address || 'Ward 5, Tikathali Chowk, Lalitpur',
+            landmark: matched.landmark || '',
+            role: 'customer'
+          };
+          setProfile(userProfile);
+          localStorage.setItem('aone_kirana_user_profile', JSON.stringify(userProfile));
+          localStorage.setItem('aone_customer_name', userProfile.fullName);
+          localStorage.setItem('aone_customer_phone', userProfile.phone);
+          return {
+            success: true,
+            message: `Welcome back, ${userProfile.fullName}!`,
+            user: userProfile
+          };
+        }
+      } catch { /* ignore */ }
+
       return {
         success: false,
-        error: 'Unable to reach authentication server. Please check your connection.'
+        error: 'No account found with that mobile number. Please create an account first.'
       };
     }
   };
@@ -313,6 +362,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setProfile(null);
     localStorage.removeItem('aone_kirana_customer_token');
     localStorage.removeItem('aone_kirana_user_profile');
+    localStorage.removeItem('aone_customer_name');
+    localStorage.removeItem('aone_customer_phone');
   };
 
   const updateProfile = async (data: Partial<UserProfile>) => {

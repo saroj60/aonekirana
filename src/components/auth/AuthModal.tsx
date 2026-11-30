@@ -56,11 +56,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
       return;
     }
 
-    if (!landmark.trim()) {
-      setErrorMsg('Please enter a nearby landmark for easy delivery.');
-      return;
-    }
-
     setLoading(true);
 
     try {
@@ -280,13 +275,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
             {/* Landmark Field */}
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                Landmark <span className="text-rose-500">*</span>
+                Landmark <span className="text-[10px] text-slate-400 font-normal">(Optional)</span>
               </label>
               <div className="relative">
                 <Navigation className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <input
                   type="text"
-                  required
                   value={landmark}
                   onChange={e => setLandmark(e.target.value)}
                   placeholder="e.g. Near Krishna Temple / Water Tank"
@@ -298,7 +292,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose, initialMode = 'si
             {/* Register Submit Button */}
             <button
               type="submit"
-              disabled={loading || phone.length < 10 || !fullName.trim() || !address.trim() || !landmark.trim()}
+              disabled={loading || phone.length < 10 || !fullName.trim() || !address.trim()}
               className="w-full mt-2 py-3 bg-brand-700 hover:bg-brand-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold shadow-md shadow-brand-700/20 active:scale-98 transition flex items-center justify-center gap-2"
             >
               {loading ? (
