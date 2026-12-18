@@ -4,6 +4,7 @@ import {
   DeliveryPerson,
   DeliveryOrder
 } from '../../services/deliveryService';
+import { realtimeService } from '../../services/realtimeService';
 import { RiderLoginView } from './RiderLoginView';
 import { RiderOrdersView } from './RiderOrdersView';
 import { RiderClaimOrdersView } from './RiderClaimOrdersView';
@@ -57,9 +58,24 @@ export const DeliveryPartnerPortal: React.FC<DeliveryPartnerPortalProps> = ({ on
   };
 
   useEffect(() => {
-    if (activeRider) {
-      refreshCounts();
-    }
+    if (!activeRider) return;
+    refreshCounts();
+
+    realtimeService.connect('rider', activeRider.id);
+    const unsubscribe = realtimeService.subscribe((msg) => {
+      if (
+        msg.type === 'ORDER_CREATED' ||
+        msg.type === 'ORDER_STATUS_CHANGED' ||
+        msg.type === 'RIDER_ASSIGNED' ||
+        msg.type === 'DELIVERY_STATUS_CHANGED'
+      ) {
+        refreshCounts();
+      }
+    });
+
+    return () => {
+      unsubscribe();
+    };
   }, [activeRider?.id]);
 
   const handleDutyToggle = async () => {

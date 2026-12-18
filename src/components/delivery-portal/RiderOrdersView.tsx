@@ -5,6 +5,7 @@ import {
   deliveryService,
   OrderDeliveryStatus
 } from '../../services/deliveryService';
+import { realtimeService } from '../../services/realtimeService';
 import {
   Phone,
   MapPin,
@@ -56,6 +57,18 @@ export const RiderOrdersView: React.FC<RiderOrdersViewProps> = ({ rider, onOrder
 
   React.useEffect(() => {
     loadOrders();
+
+    const unsubscribe = realtimeService.subscribe((msg) => {
+      if (
+        msg.type === 'RIDER_ASSIGNED' ||
+        msg.type === 'ORDER_STATUS_CHANGED' ||
+        msg.type === 'DELIVERY_STATUS_CHANGED'
+      ) {
+        loadOrders();
+      }
+    });
+
+    return () => unsubscribe();
   }, [rider.id]);
 
   const handleUpdateStatus = async (order: DeliveryOrder, nextStatus: OrderDeliveryStatus, reason?: string) => {

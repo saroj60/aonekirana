@@ -1,5 +1,5 @@
 import React from 'react';
-import { Package, Clock, CheckCircle2, ChevronRight, RotateCcw, Truck } from 'lucide-react';
+import { Package, Clock, CheckCircle2, ChevronRight, RotateCcw, Truck, XCircle } from 'lucide-react';
 import { useOrders } from '../../context/OrderContext';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
@@ -10,7 +10,7 @@ interface OrdersViewProps {
 }
 
 export const OrdersView: React.FC<OrdersViewProps> = ({ onTrackOrder }) => {
-  const { orders } = useOrders();
+  const { orders, updateOrderStatus } = useOrders();
   const { addToCart, setIsCartOpen } = useCart();
   const { user, profile } = useAuth();
 
@@ -99,6 +99,20 @@ export const OrdersView: React.FC<OrdersViewProps> = ({ onTrackOrder }) => {
                 </div>
 
                 <div className="flex items-center gap-2">
+                  {(order.status === 'Placed' || order.status === 'New') && (
+                    <button
+                      onClick={() => {
+                        if (window.confirm(`Cancel order #${order.orderNumber}?`)) {
+                          updateOrderStatus(order.id, 'Cancelled');
+                        }
+                      }}
+                      className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1 transition"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Cancel</span>
+                    </button>
+                  )}
+
                   <button
                     onClick={() => handleReorder(order)}
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold flex items-center gap-1 transition"

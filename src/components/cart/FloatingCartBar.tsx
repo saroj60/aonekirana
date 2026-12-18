@@ -40,12 +40,12 @@ export const FloatingCartBar: React.FC<FloatingCartBarProps> = ({
 
   return (
     <div
-      className={`fixed z-40 transition-all duration-300 animate-slide-up ${
+      className={`fixed z-40 transition-all duration-300 animate-slide-up left-1/2 -translate-x-1/2 w-[92%] max-w-[360px] ${
         hasActiveLiveOrder
-          ? 'bottom-36 sm:bottom-38 left-1/2 -translate-x-1/2 w-[92%] max-w-[360px] lg:bottom-24 lg:right-6 lg:left-auto lg:translate-x-0 lg:w-auto lg:min-w-[280px]'
+          ? 'bottom-36 sm:bottom-38'
           : isCategoryPageOpen || !isBottomNavVisible
-          ? 'bottom-4 left-1/2 -translate-x-1/2 w-[92%] max-w-[360px] lg:bottom-6 lg:right-6 lg:left-auto lg:translate-x-0 lg:w-auto lg:min-w-[280px]'
-          : 'bottom-[72px] sm:bottom-20 left-1/2 -translate-x-1/2 w-[92%] max-w-[360px] lg:bottom-6 lg:right-6 lg:left-auto lg:translate-x-0 lg:w-auto lg:min-w-[280px]'
+          ? 'bottom-4'
+          : 'bottom-[72px] sm:bottom-20'
       }`}
     >
       <button

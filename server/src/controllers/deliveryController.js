@@ -1,63 +1,11 @@
 import { DeliveryPerson } from '../models/DeliveryPerson.js';
 import { DeliveryZone } from '../models/DeliveryZone.js';
+import { Order } from '../models/Order.js';
 import mongoose from 'mongoose';
 import { broadcastRealtimeEvent } from '../services/realtimeService.js';
 
 // Initial pre-seeded delivery persons in Tikathali hub
-const INITIAL_RIDERS_SEED = [
-  {
-    id: 'rider-1',
-    name: 'Bikash Tamang',
-    phone: '9801122334',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-    status: 'On Delivery',
-    vehicle: 'Honda Activa 6G (Ba 2 Cha 4567)',
-    rating: 4.9,
-    currentAssignedOrders: ['AK-9842'],
-    completedDeliveries: 184,
-    coordinates: { lat: 27.6592, lng: 85.3530, lastUpdated: new Date().toISOString() },
-    createdAt: new Date('2025-06-10').toISOString()
-  },
-  {
-    id: 'rider-2',
-    name: 'Suman Shrestha',
-    phone: '9841556677',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200&auto=format&fit=crop&q=80',
-    status: 'Available',
-    vehicle: 'Bajaj Pulsar 150 (Pra 3-02 Pa 7890)',
-    rating: 4.8,
-    currentAssignedOrders: [],
-    completedDeliveries: 242,
-    coordinates: { lat: 27.6580, lng: 85.3518, lastUpdated: new Date().toISOString() },
-    createdAt: new Date('2025-04-15').toISOString()
-  },
-  {
-    id: 'rider-3',
-    name: 'Ramesh Chaudhary',
-    phone: '9812998877',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&auto=format&fit=crop&q=80',
-    status: 'On Delivery',
-    vehicle: 'Super Soco Electric Scooter (Ba 98 Pa 3321)',
-    rating: 4.7,
-    currentAssignedOrders: ['AK-9844'],
-    completedDeliveries: 96,
-    coordinates: { lat: 27.6610, lng: 85.3545, lastUpdated: new Date().toISOString() },
-    createdAt: new Date('2025-09-01').toISOString()
-  },
-  {
-    id: 'rider-4',
-    name: 'Anil Maharjan',
-    phone: '9860334455',
-    avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=200&auto=format&fit=crop&q=80',
-    status: 'Available',
-    vehicle: 'Yamaha FZ Version 3 (Ba 88 Pa 1234)',
-    rating: 5.0,
-    currentAssignedOrders: [],
-    completedDeliveries: 310,
-    coordinates: { lat: 27.6585, lng: 85.3520, lastUpdated: new Date().toISOString() },
-    createdAt: new Date('2025-02-18').toISOString()
-  }
-];
+const INITIAL_RIDERS_SEED = [];
 
 // Initial delivery zones configured for local delivery
 const INITIAL_ZONES_SEED = [
@@ -108,131 +56,10 @@ const INITIAL_ZONES_SEED = [
 ];
 
 // Live dispatch orders with delivery status
-const INITIAL_DELIVERY_ORDERS_SEED = [
-  {
-    id: 'del-001',
-    orderNumber: 'AK-9842',
-    customerName: 'Saroj Shrestha',
-    customerPhone: '9841234567',
-    deliveryAddress: 'Ward 5, Tikathali Chowk, Lalitpur',
-    zone: 'Zone 1: Tikathali & Mahalaxmi Core',
-    itemsCount: 3,
-    total: 400,
-    deliveryFee: 0,
-    paymentMethod: 'eSewa',
-    deliveryStatus: 'Out for Delivery',
-    assignedRiderId: 'rider-1',
-    riderName: 'Bikash Tamang',
-    riderPhone: '9801122334',
-    assignedAt: new Date(Date.now() - 3600000).toISOString(),
-    pickedUpAt: new Date(Date.now() - 1800000).toISOString(),
-    createdAt: new Date(Date.now() - 5400000).toISOString()
-  },
-  {
-    id: 'del-002',
-    orderNumber: 'AK-9843',
-    customerName: 'Sunita Maharjan',
-    customerPhone: '9851098765',
-    deliveryAddress: 'Sanagaun, Ward 4, Siddhipur Road, Lalitpur',
-    zone: 'Zone 2: Imadol & Sanagaun Sector',
-    itemsCount: 3,
-    total: 1250,
-    deliveryFee: 0,
-    paymentMethod: 'COD',
-    deliveryStatus: 'Waiting',
-    assignedRiderId: null,
-    riderName: null,
-    riderPhone: null,
-    createdAt: new Date(Date.now() - 1800000).toISOString()
-  },
-  {
-    id: 'del-003',
-    orderNumber: 'AK-9844',
-    customerName: 'Anil Karki',
-    customerPhone: '9861234987',
-    deliveryAddress: 'Near Krishna Mandir, Imadol, Lalitpur',
-    zone: 'Zone 2: Imadol & Sanagaun Sector',
-    itemsCount: 5,
-    total: 310,
-    deliveryFee: 40,
-    paymentMethod: 'Khalti',
-    deliveryStatus: 'Assigned',
-    assignedRiderId: 'rider-3',
-    riderName: 'Ramesh Chaudhary',
-    riderPhone: '9812998877',
-    assignedAt: new Date(Date.now() - 2400000).toISOString(),
-    createdAt: new Date(Date.now() - 7200000).toISOString()
-  },
-  {
-    id: 'del-004',
-    orderNumber: 'AK-9847',
-    customerName: 'Pooja Baral',
-    customerPhone: '9843221100',
-    deliveryAddress: 'Balkumari Ring Road, Near Apex College',
-    zone: 'Zone 3: Gwarko & Balkumari Ring Road',
-    itemsCount: 2,
-    total: 820,
-    deliveryFee: 0,
-    paymentMethod: 'Fonepay',
-    deliveryStatus: 'Picked Up',
-    assignedRiderId: 'rider-1',
-    riderName: 'Bikash Tamang',
-    riderPhone: '9801122334',
-    assignedAt: new Date(Date.now() - 2700000).toISOString(),
-    pickedUpAt: new Date(Date.now() - 900000).toISOString(),
-    createdAt: new Date(Date.now() - 3600000).toISOString()
-  }
-];
+const INITIAL_DELIVERY_ORDERS_SEED = [];
 
 // Delivery history logs
-const INITIAL_DELIVERY_HISTORY_SEED = [
-  {
-    id: 'trip-101',
-    orderNumber: 'AK-9845',
-    customerName: 'Pratima Thapa',
-    customerPhone: '9813456789',
-    deliveryAddress: 'Gwarko Flyover Chowk, Lalitpur',
-    zone: 'Zone 3: Gwarko & Balkumari Ring Road',
-    riderName: 'Bikash Tamang',
-    vehicle: 'Honda Activa 6G',
-    deliveryStatus: 'Delivered',
-    durationMins: 28,
-    deliveryFee: 30,
-    totalAmount: 250,
-    deliveredAt: new Date(Date.now() - 72000000).toISOString()
-  },
-  {
-    id: 'trip-102',
-    orderNumber: 'AK-9840',
-    customerName: 'Bina Shakya',
-    customerPhone: '9841889900',
-    deliveryAddress: 'Mangalbazar, Patan Heritage Zone',
-    zone: 'Zone 3: Gwarko & Balkumari Ring Road',
-    riderName: 'Anil Maharjan',
-    vehicle: 'Yamaha FZ',
-    deliveryStatus: 'Delivered',
-    durationMins: 34,
-    deliveryFee: 50,
-    totalAmount: 1840,
-    deliveredAt: new Date(Date.now() - 115200000).toISOString()
-  },
-  {
-    id: 'trip-103',
-    orderNumber: 'AK-9846',
-    customerName: 'Deepak Joshi',
-    customerPhone: '9802345678',
-    deliveryAddress: 'Lubhu Bus Park, Mahalaxmi Ward 7',
-    zone: 'Zone 4: Lubhu & Lamatar Foothills',
-    riderName: 'Suman Shrestha',
-    vehicle: 'Bajaj Pulsar 150',
-    deliveryStatus: 'Failed',
-    durationMins: 45,
-    deliveryFee: 60,
-    totalAmount: 130,
-    deliveredAt: new Date(Date.now() - 169200000).toISOString(),
-    failureReason: 'Customer phone switched off after 3 arrival calls'
-  }
-];
+const INITIAL_DELIVERY_HISTORY_SEED = [];
 
 let memoryRiders = [...INITIAL_RIDERS_SEED];
 let memoryZones = [...INITIAL_ZONES_SEED];
@@ -245,13 +72,68 @@ let memoryHistory = [...INITIAL_DELIVERY_HISTORY_SEED];
  */
 export const getDeliveryDashboard = async (req, res) => {
   try {
-    const pendingDeliveries = memoryDeliveries.filter(d => d.deliveryStatus === 'Waiting' || d.deliveryStatus === 'Assigned').length;
-    const activeDeliveries = memoryDeliveries.filter(d => d.deliveryStatus === 'Picked Up' || d.deliveryStatus === 'Out for Delivery').length;
-    const completedToday = memoryHistory.filter(h => {
-      const isDelivered = h.deliveryStatus === 'Delivered';
-      const isToday = new Date(h.deliveredAt).toDateString() === new Date().toDateString();
-      return isDelivered && isToday;
-    }).length || 3; // fallback seed count
+    // Sync active orders from MongoDB Order collection if connected
+    let combinedDeliveries = [...memoryDeliveries];
+    let dbDeliveredToday = 0;
+
+    if (mongoose.connection.readyState === 1) {
+      const dbOrders = await Order.find({}).sort({ createdAt: -1 }).lean();
+      const todayStr = new Date().toDateString();
+
+      dbOrders.forEach(o => {
+        if (o.status === 'Delivered') {
+          if (new Date(o.updatedAt || o.createdAt).toDateString() === todayStr) {
+            dbDeliveredToday++;
+          }
+          return;
+        }
+        if (o.status === 'Cancelled') return;
+
+        const existingIdx = combinedDeliveries.findIndex(
+          d => d.orderNumber === o.orderNumber || d.id === o.orderId || d.id === String(o._id)
+        );
+
+        const mappedStatus =
+          o.status === 'Out for Delivery'
+            ? 'Out for Delivery'
+            : o.riderName || o.deliveryPerson?.name
+            ? 'Assigned'
+            : 'Waiting';
+
+        const mappedDelivery = {
+          id: o.orderId || String(o._id),
+          orderNumber: o.orderNumber,
+          customerName: o.customerName,
+          customerPhone: o.customerPhone,
+          deliveryAddress: o.deliveryAddress,
+          zone: 'Zone 1: Tikathali & Mahalaxmi Core',
+          itemsCount: Array.isArray(o.items) ? o.items.length : 1,
+          total: o.total,
+          deliveryFee: o.deliveryFee || 0,
+          paymentMethod: o.paymentMethod,
+          deliveryStatus: mappedStatus,
+          assignedRiderId: o.deliveryPerson?.id,
+          riderName: o.riderName || o.deliveryPerson?.name,
+          riderPhone: o.riderPhone || o.deliveryPerson?.phone,
+          createdAt: o.createdAt
+        };
+
+        if (existingIdx === -1) {
+          combinedDeliveries.push(mappedDelivery);
+        } else {
+          combinedDeliveries[existingIdx] = { ...combinedDeliveries[existingIdx], ...mappedDelivery };
+        }
+      });
+    }
+
+    const pendingDeliveries = combinedDeliveries.filter(d => d.deliveryStatus === 'Waiting' || d.deliveryStatus === 'Assigned').length;
+    const activeDeliveries = combinedDeliveries.filter(d => d.deliveryStatus === 'Picked Up' || d.deliveryStatus === 'Out for Delivery').length;
+    const completedToday =
+      memoryHistory.filter(h => {
+        const isDelivered = h.deliveryStatus === 'Delivered';
+        const isToday = new Date(h.deliveredAt).toDateString() === new Date().toDateString();
+        return isDelivered && isToday;
+      }).length + dbDeliveredToday;
     const availableRiders = memoryRiders.filter(r => r.status === 'Available').length;
 
     res.json({
@@ -264,7 +146,7 @@ export const getDeliveryDashboard = async (req, res) => {
         totalRiders: memoryRiders.length,
         totalZones: memoryZones.length
       },
-      deliveries: memoryDeliveries,
+      deliveries: combinedDeliveries,
       riders: memoryRiders,
       zones: memoryZones
     });

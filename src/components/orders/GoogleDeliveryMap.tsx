@@ -3,30 +3,52 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Bike, Navigation, Compass, Phone, Sparkles, Key, CheckCircle2, AlertTriangle, ExternalLink } from 'lucide-react';
 import { Order } from '../../data/mockData';
 import { loadGoogleMaps } from '../../services/googleMapsLoader';
+import { useLocation } from '../../context/LocationContext';
+import { settingService } from '../../services/settingService';
 
 interface GoogleDeliveryMapProps {
   order: Order;
   onFallbackToOSM?: () => void;
 }
 
-// Realistic waypoints starting from Tikathali Dispatch Hub through Tikathali roads to customer destination
-const ROUTE_WAYPOINTS: { lat: number; lng: number }[] = [
-  { lat: 27.6642, lng: 85.3482 }, // 0: Aone Kirana Hub (Tikathali Main Depot)
-  { lat: 27.6638, lng: 85.3495 }, // 1: Turn towards Tikathali Chowk Road
-  { lat: 27.6631, lng: 85.3510 }, // 2: Near Water Tank Chowk
-  { lat: 27.6622, lng: 85.3524 }, // 3: Along Tikathali - Imadol route
-  { lat: 27.6615, lng: 85.3538 }, // 4: Passing Local Market & Big Mart
-  { lat: 27.6608, lng: 85.3550 }, // 5: Entering residential colony
-  { lat: 27.6602, lng: 85.3562 }, // 6: Near Krishna Temple / School
-  { lat: 27.6596, lng: 85.3575 }, // 7: Turning to Destination Street
-  { lat: 27.6590, lng: 85.3582 }  // 8: Customer Home Doorstep
-];
+const DEFAULT_SHOP_COORDS = { lat: 27.6616, lng: 85.3532 };
+const DEFAULT_CUSTOMER_COORDS = { lat: 27.6590, lng: 85.3582 };
 
 export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onFallbackToOSM }) => {
+  const { selectedLocation } = useLocation();
   const mapRef = useRef<HTMLDivElement>(null);
   const googleMapInstance = useRef<google.maps.Map | null>(null);
   const riderMarkerRef = useRef<google.maps.Marker | null>(null);
+  const plannedPolylineRef = useRef<google.maps.Polyline | null>(null);
   const completedPolylineRef = useRef<google.maps.Polyline | null>(null);
+
+  const [shopCoords, setShopCoords] = useState<{ lat: number; lng: number }>(() =>
+    order.storeCoordinates || DEFAULT_SHOP_COORDS
+  );
+  const customerCoords = order.deliveryCoordinates
+    ? order.deliveryCoordinates
+    : selectedLocation.latitude && selectedLocation.longitude
+    ? { lat: selectedLocation.latitude, lng: selectedLocation.longitude }
+    : DEFAULT_CUSTOMER_COORDS;
+
+  const [routeWaypoints, setRouteWaypoints] = useState<{ lat: number; lng: number }[]>(() => [
+    shopCoords,
+    customerCoords
+  ]);
+  const [totalRouteKm, setTotalRouteKm] = useState<number>(1.8);
+  const [baseEtaMins, setBaseEtaMins] = useState<number>(14);
+
+  useEffect(() => {
+    if (order.storeCoordinates) {
+      setShopCoords(order.storeCoordinates);
+      return;
+    }
+    settingService.getSettings().then(s => {
+      if (s.store?.latitude && s.store?.longitude) {
+        setShopCoords({ lat: s.store.latitude, lng: s.store.longitude });
+      }
+    }).catch(() => {});
+  }, [order.storeCoordinates]);
 
   const envKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
   const [apiKey, setApiKey] = useState(() => {
@@ -47,26 +69,77 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
   const [isArrived, setIsArrived] = useState(false);
   const [deliveryOtp] = useState(() => Math.floor(1000 + Math.random() * 9000).toString());
 
-  const currentCoords = useRef<{ lat: number; lng: number }>(ROUTE_WAYPOINTS[0]);
+  const currentCoords = useRef<{ lat: number; lng: number }>(shopCoords);
 
-  // Load Google Maps when API key is provided
+  // Load Google Maps & compute real route via Google Routes API
   useEffect(() => {
     if (!apiKey || apiKey.trim().length < 10) {
       setIsKeyConfigured(false);
       return;
     }
 
+    let cancelled = false;
     setIsKeyConfigured(true);
     setIsLoadingMap(true);
     setMapError(null);
 
     loadGoogleMaps(apiKey.trim())
-      .then(() => {
-        if (!mapRef.current) return;
+      .then(async () => {
+        if (cancelled || !mapRef.current) return;
+
+        const startPt = shopCoords;
+        const endPt = customerCoords;
+
+        // Fetch Google Routes API v2 path
+        let computedPath: { lat: number; lng: number }[] = [startPt, endPt];
+        try {
+          const routeRes = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Goog-Api-Key': apiKey.trim(),
+              'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline'
+            },
+            body: JSON.stringify({
+              origin: { location: { latLng: { latitude: startPt.lat, longitude: startPt.lng } } },
+              destination: { location: { latLng: { latitude: endPt.lat, longitude: endPt.lng } } },
+              travelMode: 'TWO_WHEELER'
+            })
+          });
+
+          if (routeRes.ok) {
+            const routeData = await routeRes.json();
+            const r = routeData?.routes?.[0];
+            if (r?.polyline?.encodedPolyline && google.maps.geometry?.encoding) {
+              const decoded = google.maps.geometry.encoding.decodePath(r.polyline.encodedPolyline);
+              if (decoded.length >= 2) {
+                computedPath = decoded.map(pt => ({ lat: pt.lat(), lng: pt.lng() }));
+              }
+            }
+            if (r?.distanceMeters) {
+              setTotalRouteKm(Math.max(0.1, r.distanceMeters / 1000));
+            }
+            if (r?.duration) {
+              const secs = parseInt(String(r.duration).replace('s', ''), 10);
+              if (!isNaN(secs)) setBaseEtaMins(Math.max(1, Math.ceil(secs / 60)));
+            }
+          }
+        } catch (routeErr) {
+          console.warn('Google Routes API notice:', routeErr);
+        }
+
+        if (cancelled || !mapRef.current) return;
+        setRouteWaypoints(computedPath);
+        setWaypointIndex(0);
+        setProgress(0.05);
+        setIsArrived(false);
 
         // Custom clean map style matching Aone Kirana theme
         const mapOptions: google.maps.MapOptions = {
-          center: { lat: 27.6616, lng: 85.3532 },
+          center: {
+            lat: (startPt.lat + endPt.lat) / 2,
+            lng: (startPt.lng + endPt.lng) / 2
+          },
           zoom: 15,
           mapTypeId: google.maps.MapTypeId.ROADMAP,
           disableDefaultUI: true,
@@ -79,11 +152,6 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
               featureType: 'poi',
               elementType: 'labels',
               stylers: [{ visibility: 'off' }]
-            },
-            {
-              featureType: 'road',
-              elementType: 'geometry',
-              stylers: [{ lightness: 100 }, { visibility: 'simplified' }]
             }
           ]
         };
@@ -91,18 +159,16 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
         const map = new google.maps.Map(mapRef.current, mapOptions);
         googleMapInstance.current = map;
 
-        const startPt = ROUTE_WAYPOINTS[0];
-        const endPt = ROUTE_WAYPOINTS[ROUTE_WAYPOINTS.length - 1];
-
         // 1. Planned Route Polyline
-        new google.maps.Polyline({
-          path: ROUTE_WAYPOINTS,
+        const plannedLine = new google.maps.Polyline({
+          path: computedPath,
           geodesic: true,
           strokeColor: '#94a3b8',
           strokeOpacity: 0.8,
           strokeWeight: 5,
           map
         });
+        plannedPolylineRef.current = plannedLine;
 
         // 2. Traveled Route Polyline (Purple)
         const completedLine = new google.maps.Polyline({
@@ -165,7 +231,7 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
 
         // Fit bounds to show entire route
         const bounds = new google.maps.LatLngBounds();
-        ROUTE_WAYPOINTS.forEach(pt => bounds.extend(pt));
+        computedPath.forEach(pt => bounds.extend(pt));
         map.fitBounds(bounds, { top: 50, right: 50, bottom: 50, left: 50 });
 
         setIsLoadingMap(false);
@@ -179,7 +245,11 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
           setMapError('Invalid API Key or Google Maps service error. Please verify your credentials.');
         }
       });
-  }, [apiKey, onFallbackToOSM]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [apiKey, onFallbackToOSM, shopCoords.lat, shopCoords.lng, customerCoords.lat, customerCoords.lng]);
 
   // Handle Google Maps runtime auth failure (e.g. invalid key or unbilled project)
   useEffect(() => {
@@ -193,13 +263,14 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
 
   // Movement Loop
   useEffect(() => {
-    if (!isKeyConfigured || mapError) return;
+    if (!isKeyConfigured || mapError || routeWaypoints.length < 2) return;
 
-    const totalWaypoints = ROUTE_WAYPOINTS.length;
+    const totalWaypoints = routeWaypoints.length;
+    const stepIncrement = totalWaypoints > 10 ? 0.35 : 0.05;
 
     const interval = setInterval(() => {
       setProgress(prev => {
-        const next = prev + 0.05;
+        const next = prev + stepIncrement;
         if (next >= 1) {
           setWaypointIndex(currIdx => {
             const nextIdx = currIdx + 1;
@@ -208,7 +279,7 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
               setDistanceRemaining('0 m');
               setEtaMinutes(0);
               setRiderSpeed(0);
-              return totalWaypoints - 2;
+              return Math.max(0, totalWaypoints - 2);
             }
             return nextIdx;
           });
@@ -219,14 +290,15 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
     }, 450);
 
     return () => clearInterval(interval);
-  }, [isKeyConfigured, mapError]);
+  }, [isKeyConfigured, mapError, routeWaypoints.length]);
 
   // Position updates
   useEffect(() => {
-    if (!isKeyConfigured || isArrived || mapError) return;
+    if (!isKeyConfigured || isArrived || mapError || routeWaypoints.length < 2) return;
 
-    const p1 = ROUTE_WAYPOINTS[waypointIndex];
-    const p2 = ROUTE_WAYPOINTS[waypointIndex + 1] || p1;
+    const safeIdx = Math.min(waypointIndex, routeWaypoints.length - 2);
+    const p1 = routeWaypoints[safeIdx];
+    const p2 = routeWaypoints[safeIdx + 1] || p1;
 
     const lat = p1.lat + (p2.lat - p1.lat) * progress;
     const lng = p1.lng + (p2.lng - p1.lng) * progress;
@@ -238,14 +310,14 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
     }
 
     if (completedPolylineRef.current) {
-      const traveled = ROUTE_WAYPOINTS.slice(0, waypointIndex + 1);
+      const traveled = routeWaypoints.slice(0, safeIdx + 1);
       traveled.push({ lat, lng });
       completedPolylineRef.current.setPath(traveled);
     }
 
-    const totalSegs = ROUTE_WAYPOINTS.length - 1;
-    const remainingFraction = Math.max(0, 1 - (waypointIndex + progress) / totalSegs);
-    const remKm = (remainingFraction * 1.8).toFixed(1);
+    const totalSegs = Math.max(1, routeWaypoints.length - 1);
+    const remainingFraction = Math.max(0, 1 - (safeIdx + progress) / totalSegs);
+    const remKm = (remainingFraction * totalRouteKm).toFixed(1);
 
     if (parseFloat(remKm) < 1.0) {
       setDistanceRemaining(`${Math.round(parseFloat(remKm) * 1000)} m`);
@@ -280,7 +352,7 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
     setIsAutoCentering(false);
     if (googleMapInstance.current && window.google?.maps) {
       const bounds = new google.maps.LatLngBounds();
-      ROUTE_WAYPOINTS.forEach(pt => bounds.extend(pt));
+      routeWaypoints.forEach(pt => bounds.extend(pt));
       googleMapInstance.current.fitBounds(bounds, { top: 50, right: 50, bottom: 50, left: 50 });
     }
   };
@@ -427,30 +499,37 @@ export const GoogleDeliveryMap: React.FC<GoogleDeliveryMapProps> = ({ order, onF
         <div className="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200/90 shadow-xs">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-brand-700 to-purple-600 text-white font-black text-sm flex items-center justify-center shadow-xs flex-shrink-0">
-              {order.riderName ? order.riderName.slice(0, 2).toUpperCase() : 'BT'}
+              {(order.deliveryPerson?.name || order.riderName || 'RD')
+                .split(' ')
+                .map(n => n[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase()}
             </div>
             <div>
               <div className="flex items-center gap-1.5">
                 <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                  {order.riderName || 'Bikash Tamang'}
+                  {order.deliveryPerson?.name || order.riderName}
                 </h4>
                 <span className="text-[9px] bg-purple-100 text-brand-800 font-extrabold px-1.5 py-0.2 rounded">
                   Verified Rider
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium">
-                Scooter: Ba 98 Pa 4321 • Tikathali Dispatch Hub
+                {order.deliveryPerson?.vehicle || 'Delivery Scooter'} • {order.assignedStore?.storeName || 'Tikathali Dispatch Hub'}
               </p>
             </div>
           </div>
 
-          <a
-            href={`tel:${order.riderPhone || '9841000000'}`}
-            className="px-3.5 py-2 bg-brand-700 hover:bg-brand-800 active:scale-95 transition text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
-          >
-            <Phone className="w-3.5 h-3.5" />
-            <span>Call Rider</span>
-          </a>
+          {(order.deliveryPerson?.phone || order.riderPhone) && (
+            <a
+              href={`tel:${order.deliveryPerson?.phone || order.riderPhone}`}
+              className="px-3.5 py-2 bg-brand-700 hover:bg-brand-800 active:scale-95 transition text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>Call Rider</span>
+            </a>
+          )}
         </div>
 
         {/* Security OTP Card */}

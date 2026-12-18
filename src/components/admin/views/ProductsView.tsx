@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useOrders } from '../../../context/OrderContext';
-import { Product, ALL_PRODUCTS } from '../../../data/mockData';
+import { Product } from '../../../data/mockData';
 import { Package, Search, Plus, Edit2, Check, AlertCircle, Trash2, CheckCircle2 } from 'lucide-react';
 import { categoryService } from '../../../services/categoryService';
 import { ProductFormModal } from '../products/ProductFormModal';
@@ -42,7 +42,7 @@ export const ProductsView: React.FC = () => {
   }, []);
 
   // Use products from context
-  const catalogList = products && products.length > 0 ? products : ALL_PRODUCTS;
+  const catalogList = products || [];
 
   const categories = categoryList;
 

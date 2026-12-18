@@ -89,8 +89,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenDetails
         <p className="text-[10px] sm:text-[11px] text-slate-500 font-medium mt-0.5 truncate">{product.unit}</p>
       </div>
 
-      {/* Bottom Row: Stacked on mobile so price is never hidden; side-by-side on sm+ */}
-      <div className="mt-2 pt-1.5 sm:pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 sm:gap-2">
+      {/* Bottom Row: Wraps cleanly if card width is narrow so price and stepper never overlap */}
+      <div className="mt-2 pt-1.5 sm:pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex items-baseline sm:flex-col gap-1.5 sm:gap-0 leading-tight min-w-0">
           <span className="text-xs sm:text-sm font-black text-slate-900 whitespace-nowrap">
             Rs. {product.price}
@@ -123,7 +123,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, onOpenDetails
         ) : (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:w-auto flex items-center justify-between bg-brand-700 text-white rounded-lg p-0.5 shadow-xs shrink-0 sm:min-w-[80px]"
+            className="w-full sm:w-auto flex items-center justify-between bg-brand-700 text-white rounded-lg p-0.5 shadow-xs shrink-0 sm:min-w-[68px]"
           >
             <button
               onClick={() => updateQuantity(product.id, -1)}

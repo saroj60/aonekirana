@@ -11,8 +11,18 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ onOpenAccount }) => {
   const { selectedLocation, setIsLocationModalOpen, hasUserConfirmedLocation } = useLocation();
-  const { setIsNotificationsOpen } = useOrders();
-  const { profile, setIsAuthModalOpen } = useAuth();
+  const { setIsNotificationsOpen, orders } = useOrders();
+  const { user, profile, setIsAuthModalOpen } = useAuth();
+
+  const activePhone = (profile?.phone || localStorage.getItem('aone_customer_phone') || '')
+    .replace(/\D/g, '')
+    .slice(-10);
+  const unreadNotifCount = orders.filter(o => {
+    const isMine =
+      (user?.id && (o as any).userId === user.id) ||
+      Boolean(activePhone && (o.customerPhone || '').replace(/\D/g, '').slice(-10) === activePhone);
+    return isMine && o.status !== 'Delivered' && o.status !== 'Cancelled';
+  }).length;
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-100 px-3.5 py-2.5 transition-all">
@@ -65,9 +75,11 @@ export const Header: React.FC<HeaderProps> = ({ onOpenAccount }) => {
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute -top-1 -right-1 bg-accent-red text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-white">
-              2
-            </span>
+            {unreadNotifCount > 0 && (
+              <span className="absolute -top-1 -right-1 bg-accent-red text-white text-[9px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-white">
+                {unreadNotifCount}
+              </span>
+            )}
           </button>
 
           {/* User Logo / Profile Avatar */}

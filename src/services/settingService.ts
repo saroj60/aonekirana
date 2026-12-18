@@ -5,6 +5,8 @@ export interface StoreSettings {
   email: string;
   address: string;
   openingHours: string;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface DeliverySettings {
@@ -80,7 +82,9 @@ export const INITIAL_SETTINGS: AllSettings = {
     phone: '9841234567',
     email: 'support@aonekirana.com',
     address: 'Ward 5, Tikathali Chowk, Mahalaxmi, Lalitpur',
-    openingHours: '6:30 AM – 9:30 PM (7 Days a Week)'
+    openingHours: '6:30 AM – 9:30 PM (7 Days a Week)',
+    latitude: 27.6616,
+    longitude: 85.3532
   },
   delivery: {
     radiusKm: 5.0,

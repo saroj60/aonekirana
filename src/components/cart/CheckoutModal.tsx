@@ -95,6 +95,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({ onClose, onSuccess
         deliveryFee,
         total: finalTotal,
         deliveryAddress: `${baseAddress}${landmarkPart}${extraPart}`,
+        deliveryCoordinates:
+          selectedLocation.latitude && selectedLocation.longitude
+            ? { lat: selectedLocation.latitude, lng: selectedLocation.longitude }
+            : undefined,
         customerPhone: customerPhone.trim().replace(/\D/g, '').slice(-10),
         customerName: customerName.trim(),
         paymentMethod,

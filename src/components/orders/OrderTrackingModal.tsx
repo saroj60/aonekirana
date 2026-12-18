@@ -3,6 +3,7 @@ import { X, CheckCircle2, Clock, Phone, MapPin, Truck, Package, ShoppingBag, Shi
 import { useOrders } from '../../context/OrderContext';
 import { Order } from '../../data/mockData';
 import { LiveDeliveryMap } from './LiveDeliveryMap';
+import { GoogleDeliveryMap } from './GoogleDeliveryMap';
 
 interface OrderTrackingModalProps {
   order: Order;
@@ -10,8 +11,23 @@ interface OrderTrackingModalProps {
 }
 
 export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ order, onClose }) => {
-  const { updateOrderStatus } = useOrders();
+  const { orders } = useOrders();
   const [isItemsExpanded, setIsItemsExpanded] = useState(false);
+  const [forceOsmFallback, setForceOsmFallback] = useState(false);
+
+  const hasGoogleMapsKey = Boolean(
+    (typeof window !== 'undefined' && localStorage.getItem('aone_google_maps_api_key')) ||
+      import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+  );
+  const useGoogleMap = hasGoogleMapsKey && !forceOsmFallback;
+
+  // Always resolve the latest order state so real-time updates reflect immediately
+  const liveOrder = orders.find(o => o.id === order.id) || order;
+
+  const assignedRiderName = liveOrder.deliveryPerson?.name || liveOrder.riderName;
+  const assignedRiderPhone = liveOrder.deliveryPerson?.phone || liveOrder.riderPhone;
+  const isRiderTrackingLive =
+    Boolean(assignedRiderName) && liveOrder.status === 'Out for Delivery';
 
   const steps: { title: string; desc: string; key: Order['status'] }[] = [
     { title: 'Order Placed', desc: 'Received at Aone Kirana Hub', key: 'Placed' },
@@ -22,15 +38,24 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ order, o
 
   const getStepIndex = (status: Order['status']) => {
     switch (status) {
-      case 'Placed': return 0;
-      case 'Packed': return 1;
-      case 'Out for Delivery': return 2;
-      case 'Delivered': return 3;
-      default: return 0;
+      case 'Placed':
+      case 'New':
+      case 'Confirmed':
+        return 0;
+      case 'Packed':
+      case 'Preparing':
+      case 'Ready for Delivery':
+        return 1;
+      case 'Out for Delivery':
+        return 2;
+      case 'Delivered':
+        return 3;
+      default:
+        return 0;
     }
   };
 
-  const currentIdx = getStepIndex(order.status);
+  const currentIdx = getStepIndex(liveOrder.status);
 
   return (
     <div
@@ -56,77 +81,210 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ order, o
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-lg font-black text-slate-900">
-                  Live Order #{order.orderNumber}
+                  Live Order #{liveOrder.orderNumber}
                 </h3>
                 <span className="inline-flex items-center gap-1 bg-purple-100 text-brand-800 text-[10px] font-extrabold px-2 py-0.5 rounded-full">
                   <Sparkles className="w-3 h-3 text-brand-700" />
-                  GPS TRACKING
+                  {isRiderTrackingLive ? 'GPS TRACKING' : 'REAL-TIME STATUS'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 font-medium">
-                {order.assignedStore ? `${order.assignedStore.storeName} (${order.assignedStore.distanceKm} km away) • Express Delivery` : 'Tikathali Central Store • Express Delivery in 20–35 Mins'}
+                {liveOrder.assignedStore ? `${liveOrder.assignedStore.storeName} (${liveOrder.assignedStore.distanceKm} km away) • Express Delivery` : 'Tikathali Central Store • Express Delivery in 20–35 Mins'}
               </p>
             </div>
           </div>
 
-          {/* OpenStreetMap Badge */}
-          <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl text-[11px] font-bold self-start sm:self-auto shadow-2xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-            <span>OpenStreetMap Live</span>
-          </div>
+          {/* Live Status / Map Badge */}
+          {isRiderTrackingLive ? (
+            <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-1.5 rounded-xl text-[11px] font-bold self-start sm:self-auto shadow-2xs">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+              <span>{useGoogleMap ? 'Google Maps Live' : 'OpenStreetMap Live'}</span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5 bg-amber-50 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl text-[11px] font-bold self-start sm:self-auto shadow-2xs">
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+              <span>{liveOrder.status}</span>
+            </div>
+          )}
         </div>
 
-        {/* 🗺️ INTERACTIVE OPENSTREETMAP LIVE GPS */}
+        {/* 🗺️ LIVE GPS MAP (Only when assigned to rider & Out for Delivery) OR REAL-TIME PROCESS STATUS */}
         <div className="mb-5">
-          <LiveDeliveryMap order={order} />
+          {isRiderTrackingLive ? (
+            useGoogleMap ? (
+              <GoogleDeliveryMap
+                order={liveOrder}
+                onFallbackToOSM={() => setForceOsmFallback(true)}
+              />
+            ) : (
+              <LiveDeliveryMap order={liveOrder} />
+            )
+          ) : liveOrder.status === 'Delivered' ? (
+            <div className="rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white p-6 text-center shadow-xs">
+              <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <h4 className="text-base font-black text-slate-900">Order Delivered Safely!</h4>
+              <p className="text-xs text-slate-600 mt-1">
+                Delivered to <span className="font-semibold text-slate-800">{liveOrder.deliveryAddress}</span>
+              </p>
+              {assignedRiderName && (
+                <p className="text-[11px] text-emerald-700 font-semibold mt-2">
+                  Delivered by {assignedRiderName}
+                </p>
+              )}
+            </div>
+          ) : liveOrder.status === 'Cancelled' ? (
+            <div className="rounded-3xl border border-red-200 bg-red-50/70 p-6 text-center">
+              <h4 className="text-base font-black text-red-900">Order Cancelled</h4>
+              <p className="text-xs text-red-700 mt-1">
+                {liveOrder.cancellationReason || 'This order has been cancelled.'}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-3xl border border-slate-200 bg-gradient-to-br from-purple-50/70 via-white to-slate-50 p-5 sm:p-6 shadow-xs">
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-brand-700 text-white flex items-center justify-center shadow-md flex-shrink-0">
+                  {currentIdx === 0 ? (
+                    <Clock className="w-6 h-6 animate-pulse" />
+                  ) : (
+                    <ShoppingBag className="w-6 h-6 animate-bounce" />
+                  )}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-sm sm:text-base font-black text-slate-900">
+                      {currentIdx === 0
+                        ? 'Order Received at Store'
+                        : assignedRiderName
+                        ? `Rider Assigned (${assignedRiderName}) • Preparing Dispatch`
+                        : 'Packing & Quality Check in Progress'}
+                    </h4>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    {currentIdx === 0
+                      ? 'Your order has been received at Aone Kirana Hub. Our store team is verifying your items before packing.'
+                      : assignedRiderName
+                      ? `${assignedRiderName} has been assigned to your order and will pick it up from the store shortly.`
+                      : 'Your fresh groceries are being packed and sorted. A delivery rider will be assigned shortly.'}
+                  </p>
+                  <div className="mt-3 flex items-center gap-2 text-[11px] font-semibold text-brand-800 bg-purple-100/70 border border-purple-200/80 rounded-xl px-3 py-2">
+                    <MapPin className="w-3.5 h-3.5 text-brand-700 flex-shrink-0" />
+                    <span>
+                      Live GPS driver location will appear here automatically once a rider is assigned and out for delivery.
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* 4-Step Order Progress Timeline */}
-        <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-4 mb-4">
-          <h4 className="text-xs font-bold text-slate-700 mb-3 uppercase tracking-wider">
-            Order Fulfillment Progress
-          </h4>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 relative">
-            {steps.map((s, idx) => {
-              const isCompleted = idx <= currentIdx;
-              const isCurrent = idx === currentIdx;
+        {/* Single-Bar Animated Order Fulfillment Progress */}
+        <div className="bg-slate-50 border border-slate-200/90 rounded-2xl p-4 sm:p-5 mb-4">
+          <div className="flex items-center justify-between gap-2 mb-4">
+            <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+              Order Fulfillment Progress
+            </h4>
+            <span
+              className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full ${
+                liveOrder.status === 'Cancelled'
+                  ? 'bg-rose-100 text-rose-700'
+                  : liveOrder.status === 'Delivered'
+                  ? 'bg-emerald-100 text-emerald-700'
+                  : 'bg-purple-100 text-brand-800'
+              }`}
+            >
+              {liveOrder.status === 'Cancelled'
+                ? 'Cancelled'
+                : `Step ${currentIdx + 1} of ${steps.length} • ${steps[currentIdx]?.title}`}
+            </span>
+          </div>
 
-              return (
-                <div
-                  key={s.key}
-                  className={`p-2.5 rounded-xl border transition-all ${
-                    isCurrent
-                      ? 'bg-purple-50/80 border-brand-300 ring-2 ring-purple-100'
-                      : isCompleted
-                      ? 'bg-white border-slate-200'
-                      : 'bg-white/60 border-slate-100 opacity-60'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <div
-                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                        isCompleted
-                          ? 'bg-brand-700 text-white'
-                          : 'bg-slate-200 text-slate-500'
-                      }`}
-                    >
-                      {isCompleted ? <CheckCircle2 className="w-3 h-3" /> : idx + 1}
+          {/* Horizontal Progress Track & Step Circles */}
+          <div className="relative px-2 sm:px-4">
+            {/* Base Track */}
+            <div className="absolute top-4 sm:top-5 left-8 right-8 h-1.5 bg-slate-200 rounded-full overflow-hidden">
+              {/* Animated Active Fill */}
+              <div
+                className={`h-full rounded-full transition-all duration-700 ease-out ${
+                  liveOrder.status === 'Cancelled'
+                    ? 'bg-rose-400'
+                    : liveOrder.status === 'Delivered'
+                    ? 'bg-emerald-500'
+                    : 'bg-gradient-to-r from-brand-700 via-purple-600 to-brand-500'
+                }`}
+                style={{
+                  width:
+                    liveOrder.status === 'Cancelled'
+                      ? '0%'
+                      : `${(currentIdx / (steps.length - 1)) * 100}%`
+                }}
+              />
+            </div>
+
+            {/* 4 Step Nodes */}
+            <div className="relative z-10 grid grid-cols-4 gap-1">
+              {steps.map((s, idx) => {
+                const isCancelled = liveOrder.status === 'Cancelled';
+                const isCompleted = !isCancelled && (idx < currentIdx || liveOrder.status === 'Delivered');
+                const isCurrent = !isCancelled && idx === currentIdx && liveOrder.status !== 'Delivered';
+
+                return (
+                  <div key={s.key} className="flex flex-col items-center text-center">
+                    <div className="relative">
+                      {/* Pulsing Halo on Active Step */}
+                      {isCurrent && (
+                        <span className="absolute inset-0 rounded-full bg-brand-500/40 animate-ping" />
+                      )}
+                      <div
+                        className={`relative w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all duration-500 ${
+                          isCancelled
+                            ? 'bg-rose-50 border-2 border-rose-200 text-rose-400'
+                            : isCompleted
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : isCurrent
+                            ? 'bg-brand-700 text-white ring-4 ring-purple-200 shadow-md scale-105'
+                            : 'bg-white border-2 border-slate-200 text-slate-400'
+                        }`}
+                      >
+                        {isCompleted ? (
+                          <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+                        ) : idx === 0 ? (
+                          <Clock className={`w-4 h-4 ${isCurrent ? 'animate-pulse' : ''}`} />
+                        ) : idx === 1 ? (
+                          <Package className={`w-4 h-4 ${isCurrent ? 'animate-bounce' : ''}`} />
+                        ) : idx === 2 ? (
+                          <Bike className={`w-4 h-4 ${isCurrent ? 'animate-pulse' : ''}`} />
+                        ) : (
+                          <CheckCircle2 className="w-4 h-4" />
+                        )}
+                      </div>
                     </div>
+
                     <span
-                      className={`text-[11px] font-bold truncate ${
-                        isCurrent ? 'text-brand-900' : 'text-slate-800'
+                      className={`mt-2 text-[10px] sm:text-[11px] font-bold leading-tight ${
+                        isCurrent
+                          ? 'text-brand-900'
+                          : isCompleted
+                          ? 'text-slate-800'
+                          : 'text-slate-400'
                       }`}
                     >
                       {s.title}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-500 leading-tight line-clamp-1">
-                    {s.desc}
-                  </p>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
+
+          {/* Active Stage Description */}
+          {liveOrder.status !== 'Cancelled' && (
+            <p className="mt-3 pt-2.5 border-t border-slate-200/70 text-[11px] text-slate-600 text-center font-medium">
+              {steps[currentIdx]?.desc}
+            </p>
+          )}
         </div>
 
         {/* Order Items Accordion / Summary */}
@@ -139,11 +297,11 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ order, o
             <div className="flex items-center gap-2">
               <Package className="w-4 h-4 text-brand-700" />
               <span className="text-xs font-bold text-slate-800">
-                Package Contents ({order.items.length} Items)
+                Package Contents ({liveOrder.items.length} Items)
               </span>
             </div>
             <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
-              <span>Rs. {order.total}</span>
+              <span>Rs. {liveOrder.total}</span>
               {isItemsExpanded ? (
                 <ChevronUp className="w-4 h-4 text-slate-400" />
               ) : (
@@ -154,7 +312,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ order, o
 
           {isItemsExpanded && (
             <div className="p-4 space-y-2 border-t border-slate-100 max-h-48 overflow-y-auto">
-              {order.items.map((item, idx) => (
+              {liveOrder.items.map((item, idx) => (
                 <div key={idx} className="flex justify-between items-center text-xs text-slate-600">
                   <span className="truncate max-w-[260px]">
                     {item.quantity}x {item.product.name} ({item.product.unit})
@@ -165,8 +323,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ order, o
                 </div>
               ))}
               <div className="pt-2 border-t border-slate-100 flex justify-between items-center text-xs font-extrabold text-slate-900">
-                <span>Total Amount Paid ({order.paymentMethod}):</span>
-                <span className="text-brand-700 font-black text-sm">Rs. {order.total}</span>
+                <span>Total Amount Paid ({liveOrder.paymentMethod}):</span>
+                <span className="text-brand-700 font-black text-sm">Rs. {liveOrder.total}</span>
               </div>
             </div>
           )}
@@ -184,9 +342,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({ order, o
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {order.riderPhone && (
+            {assignedRiderPhone && liveOrder.status !== 'Cancelled' && (
               <a
-                href={`tel:${order.riderPhone}`}
+                href={`tel:${assignedRiderPhone}`}
                 className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold rounded-xl text-[11px] transition shadow-xs flex items-center gap-1"
               >
                 <Phone className="w-3 h-3" />

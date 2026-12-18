@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Product, INITIAL_PRODUCTS } from '../data/mockData';
+import { Product } from '../data/mockData';
 
 export interface CartItem {
   product: Product;
@@ -41,36 +41,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         console.error(e);
       }
     }
-    // Match desktop mockup: Tomato (1), Potato (2), Milk (1) + bread/snack to reach subtotal Rs. 310
-    return [
-      {
-        product: INITIAL_PRODUCTS[0], // Tomato Rs. 80
-        quantity: 1
-      },
-      {
-        product: INITIAL_PRODUCTS[1], // Potato Rs. 50
-        quantity: 2
-      },
-      {
-        product: INITIAL_PRODUCTS[5], // Milk (Dairy Home) Rs. 90
-        quantity: 1
-      },
-      {
-        product: {
-          id: 'prod-bread-mini',
-          name: 'Fresh Bread',
-          unit: '400g',
-          price: 40,
-          category: 'Bakery',
-          image: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?w=500&auto=format&fit=crop&q=80',
-          rating: 4.6,
-          reviewsCount: 45,
-          inStock: true,
-          description: 'Soft sliced bread'
-        },
-        quantity: 1
-      }
-    ];
+    return [];
   });
 
   const [promoCode, setPromoCode] = useState('');

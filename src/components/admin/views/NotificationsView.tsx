@@ -2,12 +2,7 @@ import React from 'react';
 import { Bell, CheckCheck, AlertCircle, ShoppingBag, Truck } from 'lucide-react';
 
 export const NotificationsView: React.FC = () => {
-  const NOTIFICATIONS = [
-    { id: 'nt-1', title: 'New Order Received', desc: 'Order #AK-8924 placed by Saroj Shrestha for Rs. 1,250', time: '5 mins ago', type: 'order' },
-    { id: 'nt-2', title: 'Low Stock Alert', desc: 'Fortune Sunflower Oil (1 L) has reached critical stock (3 units left)', time: '20 mins ago', type: 'alert' },
-    { id: 'nt-3', title: 'Order Dispatched', desc: 'Rider Ramesh departed with order #AK-8922 to Sanagaun', time: '45 mins ago', type: 'delivery' },
-    { id: 'nt-4', title: 'Daily Settlement Ready', desc: 'eSewa & Fonepay daily batch settled to bank account ending in 4921', time: '2 hours ago', type: 'finance' }
-  ];
+  const NOTIFICATIONS: { id: string; title: string; desc: string; time: string; type: string }[] = [];
 
   return (
     <div className="space-y-5">
@@ -27,7 +22,14 @@ export const NotificationsView: React.FC = () => {
       </div>
 
       <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs divide-y divide-slate-100">
-        {NOTIFICATIONS.map(n => (
+        {NOTIFICATIONS.length === 0 ? (
+          <div className="py-10 text-center text-slate-400">
+            <Bell className="w-8 h-8 mx-auto mb-2 opacity-40" />
+            <p className="text-sm font-semibold text-slate-600">No notifications yet</p>
+            <p className="text-xs text-slate-400 mt-0.5">Real-time store alerts will appear here.</p>
+          </div>
+        ) : (
+          NOTIFICATIONS.map(n => (
           <div key={n.id} className="py-4 first:pt-0 last:pb-0 flex items-start gap-3.5">
             <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 ${
               n.type === 'order'
@@ -51,7 +53,8 @@ export const NotificationsView: React.FC = () => {
               <p className="text-xs text-slate-500 mt-0.5">{n.desc}</p>
             </div>
           </div>
-        ))}
+          ))
+        )}
       </div>
     </div>
   );

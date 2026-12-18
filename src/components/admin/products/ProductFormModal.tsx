@@ -144,9 +144,9 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  // Filter available categories to remove 'all'
+  // Filter available categories to remove 'all' and always include default categories (e.g. Fruits)
   const cleanCategories = Array.from(new Set(
-    (categories || DEFAULT_CATEGORIES).filter(c => c.toLowerCase() !== 'all')
+    [...DEFAULT_CATEGORIES, ...(categories || [])].filter(c => c && c.toLowerCase() !== 'all')
   ));
 
   useEffect(() => {

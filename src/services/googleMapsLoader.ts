@@ -30,7 +30,7 @@ export const loadGoogleMaps = (apiKey: string): Promise<void> => {
     const script = document.createElement('script');
     script.id = 'google-maps-script';
     script.type = 'text/javascript';
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=geometry,places&loading=async`;
+    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=geometry,places`;
     script.async = true;
     script.defer = true;
 

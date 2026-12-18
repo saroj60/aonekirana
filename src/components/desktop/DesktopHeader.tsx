@@ -20,8 +20,18 @@ export const DesktopHeader: React.FC<DesktopHeaderProps> = ({
   onOpenDeliveryPortal
 }) => {
   const { selectedLocation, setIsLocationModalOpen, hasUserConfirmedLocation } = useLocation();
-  const { setIsNotificationsOpen } = useOrders();
-  const { profile, setIsAuthModalOpen } = useAuth();
+  const { setIsNotificationsOpen, orders } = useOrders();
+  const { user, profile, setIsAuthModalOpen } = useAuth();
+
+  const activePhone = (profile?.phone || localStorage.getItem('aone_customer_phone') || '')
+    .replace(/\D/g, '')
+    .slice(-10);
+  const unreadNotifCount = orders.filter(o => {
+    const isMine =
+      (user?.id && (o as any).userId === user.id) ||
+      Boolean(activePhone && (o.customerPhone || '').replace(/\D/g, '').slice(-10) === activePhone);
+    return isMine && o.status !== 'Delivered' && o.status !== 'Cancelled';
+  }).length;
 
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30 px-4 lg:px-6 py-3 transition-all">
@@ -103,9 +113,11 @@ export const DesktopHeader: React.FC<DesktopHeaderProps> = ({
             aria-label="Notifications"
           >
             <Bell className="w-4 h-4" />
-            <span className="absolute -top-1 -right-1 bg-accent-red text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-white">
-              2
-            </span>
+            {unreadNotifCount > 0 && (
+              <span className="absolute -top-1 -right-1 bg-accent-red text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center ring-2 ring-white">
+                {unreadNotifCount}
+              </span>
+            )}
           </button>
 
           {/* Rider Fleet Portal Shortcut */}

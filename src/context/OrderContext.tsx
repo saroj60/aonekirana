@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { Order, Product, INITIAL_PRODUCTS, ALL_PRODUCTS } from '../data/mockData';
+import { Order, Product } from '../data/mockData';
 import confetti from 'canvas-confetti';
 import {
   fetchProductsFromDb,
@@ -44,23 +44,14 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= ALL_PRODUCTS.length) {
+        if (Array.isArray(parsed)) {
           return parsed;
-        } else if (Array.isArray(parsed) && parsed.length > 0) {
-          // Merge custom/updated products with ALL_PRODUCTS
-          const merged = [...parsed];
-          ALL_PRODUCTS.forEach(p => {
-            if (!merged.some(m => m.id === p.id)) {
-              merged.push(p);
-            }
-          });
-          return merged;
         }
       } catch (e) {
         console.error(e);
       }
     }
-    return ALL_PRODUCTS;
+    return [];
   });
 
   const [orders, setOrders] = useState<Order[]>(() => {
@@ -203,9 +194,7 @@ export const OrderProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       customerName: orderData.customerName,
       paymentMethod: orderData.paymentMethod,
       status: 'Placed',
-      createdAt: 'Just now',
-      riderName: 'Bikash Shrestha',
-      riderPhone: '9801987654'
+      createdAt: 'Just now'
     };
 
     setOrders(prev => [orderToUse, ...prev.filter(o => o.id !== orderToUse.id)]);

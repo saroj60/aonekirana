@@ -30,7 +30,7 @@ export const AdminLoginView: React.FC<AdminLoginViewProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
 
   // Validation & Error states
   const [validationErrors, setValidationErrors] = useState<{ email?: string; password?: string }>({});

@@ -1,4 +1,4 @@
-import { Product, ALL_PRODUCTS } from '../data/mockData';
+import { Product } from '../data/mockData';
 import { getApiBaseUrl } from '../config/api';
 
 /**
@@ -32,7 +32,7 @@ export const fetchProductsFromDb = async (): Promise<Product[]> => {
     console.error('Error reading cached products:', e);
   }
 
-  return ALL_PRODUCTS;
+  return [];
 };
 
 /**

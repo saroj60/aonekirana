@@ -10,6 +10,7 @@ export interface CreateOrderPayload {
   deliveryFee: number;
   total: number;
   deliveryAddress: string;
+  deliveryCoordinates?: { lat: number; lng: number };
   deliveryNotes?: string;
   customerPhone: string;
   customerName: string;
@@ -189,8 +190,8 @@ export const fetchOrdersFromDb = async (userId?: string): Promise<Order[]> => {
       deliveryFee: Number(row.delivery_fee),
       total: Number(row.total),
       createdAt: new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      riderName: row.rider_name || 'Bikash Shrestha',
-      riderPhone: row.rider_phone || '9801987654',
+      riderName: row.rider_name || undefined,
+      riderPhone: row.rider_phone || undefined,
       items: (row.order_items || []).map((i: any) => ({
         quantity: i.quantity,
         product: {

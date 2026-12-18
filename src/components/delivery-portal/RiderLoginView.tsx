@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ShoppingBag, Bike, Phone, KeyRound, AlertCircle, ArrowRight, ShieldCheck, CheckCircle2 } from 'lucide-react';
-import { deliveryService, DeliveryPerson, INITIAL_RIDERS } from '../../services/deliveryService';
+import { deliveryService, DeliveryPerson } from '../../services/deliveryService';
 
 interface RiderLoginViewProps {
   onLoginSuccess: (rider: DeliveryPerson) => void;
@@ -155,43 +155,6 @@ export const RiderLoginView: React.FC<RiderLoginViewProps> = ({ onLoginSuccess, 
               )}
             </button>
           </form>
-
-          {/* Quick Demo Login Section */}
-          <div className="mt-6 pt-5 border-t border-slate-700/60">
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                Select Active Partner (1-Click Test)
-              </span>
-              <span className="text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-bold">
-                Online Hub
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {INITIAL_RIDERS.map(rider => (
-                <button
-                  key={rider.id}
-                  type="button"
-                  onClick={() => handleQuickLogin(rider)}
-                  className="p-2.5 bg-slate-900/70 hover:bg-slate-900 border border-slate-700/80 hover:border-brand-500/80 rounded-2xl text-left transition flex items-center gap-2.5 group cursor-pointer"
-                >
-                  <img
-                    src={rider.avatar}
-                    alt={rider.name}
-                    className="w-9 h-9 rounded-xl object-cover border border-slate-700 flex-shrink-0"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-white group-hover:text-purple-300 transition truncate">
-                      {rider.name}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      {rider.phone} • {rider.completedDeliveries} Trips
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       </div>
 

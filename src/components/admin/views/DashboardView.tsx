@@ -37,7 +37,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateTab,
   searchFilter = ''
 }) => {
-  const { orders, updateOrderStatus, refreshOrders, isLoadingData } = useOrders();
+  const { orders, products, updateOrderStatus, refreshOrders, isLoadingData } = useOrders();
 
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [salesPeriod, setSalesPeriod] = useState<SalesPeriod>('7days');
@@ -54,7 +54,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setIsLoading(true);
       try {
         const [st, sData, oSummary, topP, lowP] = await Promise.all([
-          adminService.getDashboardStats(orders),
+          adminService.getDashboardStats(orders, products),
           adminService.getSalesData(salesPeriod),
           adminService.getOrderStatusSummary(orders),
           adminService.getTopProducts(),
@@ -74,7 +74,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
 
     loadData();
-  }, [orders, salesPeriod]);
+  }, [orders, products, salesPeriod]);
 
   // Handle stock replenishment update
   const handleStockUpdated = (id: string, newStock: number, newMin: number) => {

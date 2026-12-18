@@ -1,34 +1,94 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Bike, Navigation, Compass, Store, Home, Phone, RefreshCw, Zap, CheckCircle2 } from 'lucide-react';
+import { Bike, Navigation, Compass, Phone } from 'lucide-react';
 import { Order } from '../../data/mockData';
+import { useLocation } from '../../context/LocationContext';
+import { settingService } from '../../services/settingService';
 
 interface LiveDeliveryMapProps {
   order: Order;
 }
 
-// Realistic waypoints starting from Tikathali Dispatch Hub through Tikathali roads to customer destination
-const DEFAULT_ROUTE_WAYPOINTS: [number, number][] = [
-  [27.6642, 85.3482], // 0: Aone Kirana Dispatch Hub (Tikathali Main Depot)
-  [27.6638, 85.3495], // 1: Turn towards Tikathali Chowk Road
-  [27.6631, 85.3510], // 2: Near Water Tank Chowk
-  [27.6622, 85.3524], // 3: Along Tikathali - Imadol connecting route
-  [27.6615, 85.3538], // 4: Passing Big Mart & Local Market
-  [27.6608, 85.3550], // 5: Entering residential colony
-  [27.6602, 85.3562], // 6: Near Krishna Temple / School
-  [27.6596, 85.3575], // 7: Turning to Destination Street
-  [27.6590, 85.3582]  // 8: Customer Home Doorstep
-];
+const DEFAULT_SHOP_COORDS: [number, number] = [27.6616, 85.3532];
+const DEFAULT_CUSTOMER_COORDS: [number, number] = [27.6590, 85.3582];
 
 export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
+  const { selectedLocation } = useLocation();
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const riderMarkerRef = useRef<L.Marker | null>(null);
+  const plannedPolylineRef = useRef<L.Polyline | null>(null);
   const completedPolylineRef = useRef<L.Polyline | null>(null);
+  const homeMarkerRef = useRef<L.Marker | null>(null);
+  const storeMarkerRef = useRef<L.Marker | null>(null);
+
+  // Resolve shop & customer coordinates dynamically
+  const [shopCoords, setShopCoords] = useState<[number, number]>(() =>
+    order.storeCoordinates
+      ? [order.storeCoordinates.lat, order.storeCoordinates.lng]
+      : DEFAULT_SHOP_COORDS
+  );
+  const customerCoords: [number, number] = order.deliveryCoordinates
+    ? [order.deliveryCoordinates.lat, order.deliveryCoordinates.lng]
+    : selectedLocation.latitude && selectedLocation.longitude
+    ? [selectedLocation.latitude, selectedLocation.longitude]
+    : DEFAULT_CUSTOMER_COORDS;
+
+  const [routeWaypoints, setRouteWaypoints] = useState<[number, number][]>(() => [
+    shopCoords,
+    customerCoords
+  ]);
+  const [totalRouteKm, setTotalRouteKm] = useState<number>(1.8);
+  const [baseEtaMins, setBaseEtaMins] = useState<number>(14);
+
+  // Load shop coordinates from Store Settings
+  useEffect(() => {
+    if (order.storeCoordinates) {
+      setShopCoords([order.storeCoordinates.lat, order.storeCoordinates.lng]);
+      return;
+    }
+    settingService.getSettings().then(s => {
+      if (s.store?.latitude && s.store?.longitude) {
+        setShopCoords([s.store.latitude, s.store.longitude]);
+      }
+    }).catch(() => {});
+  }, [order.storeCoordinates]);
+
+  // Fetch accurate road route via OSRM
+  useEffect(() => {
+    let cancelled = false;
+    const fetchRoute = async () => {
+      try {
+        const url = `https://router.project-osrm.org/route/v1/driving/${shopCoords[1]},${shopCoords[0]};${customerCoords[1]},${customerCoords[0]}?overview=full&geometries=geojson`;
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('OSRM route unavailable');
+        const data = await res.json();
+        const route = data?.routes?.[0];
+        if (!cancelled && route?.geometry?.coordinates?.length >= 2) {
+          const coords: [number, number][] = route.geometry.coordinates.map(
+            (c: [number, number]) => [c[1], c[0]]
+          );
+          setRouteWaypoints(coords);
+          if (route.distance) setTotalRouteKm(Math.max(0.1, route.distance / 1000));
+          if (route.duration) setBaseEtaMins(Math.max(1, Math.ceil(route.duration / 60)));
+          return;
+        }
+      } catch {
+        // Fallback to direct 2-point line between actual shop & customer pins
+      }
+      if (!cancelled) {
+        setRouteWaypoints([shopCoords, customerCoords]);
+      }
+    };
+    fetchRoute();
+    return () => {
+      cancelled = true;
+    };
+  }, [shopCoords[0], shopCoords[1], customerCoords[0], customerCoords[1]]);
 
   // Animation state
   const [waypointIndex, setWaypointIndex] = useState(0);
-  const [progress, setProgress] = useState(0.15); // 0 to 1 along current segment
+  const [progress, setProgress] = useState(0.05); // 0 to 1 along current segment
   const [riderSpeed, setRiderSpeed] = useState(28); // km/h
   const [etaMinutes, setEtaMinutes] = useState(14);
   const [distanceRemaining, setDistanceRemaining] = useState('1.6 km');
@@ -37,7 +97,7 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
   const [deliveryOtp] = useState(() => Math.floor(1000 + Math.random() * 9000).toString());
 
   // Current rider coordinates
-  const currentCoords = useRef<[number, number]>(DEFAULT_ROUTE_WAYPOINTS[0]);
+  const currentCoords = useRef<[number, number]>(shopCoords);
 
   // Initialize Leaflet Map
   useEffect(() => {
@@ -48,12 +108,15 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
       mapInstanceRef.current.remove();
     }
 
-    const startPoint = DEFAULT_ROUTE_WAYPOINTS[0];
-    const endPoint = DEFAULT_ROUTE_WAYPOINTS[DEFAULT_ROUTE_WAYPOINTS.length - 1];
+    const startPoint = shopCoords;
+    const endPoint = customerCoords;
 
-    // Create map centered on Tikathali
+    // Create map centered between shop and customer
     const map = L.map(mapContainerRef.current, {
-      center: [27.6616, 85.3532],
+      center: [
+        (startPoint[0] + endPoint[0]) / 2,
+        (startPoint[1] + endPoint[1]) / 2
+      ],
       zoom: 15,
       zoomControl: false,
       attributionControl: false
@@ -71,13 +134,14 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
     L.control.zoom({ position: 'topright' }).addTo(map);
 
     // 1. Draw Full Planned Route Polyline
-    L.polyline(DEFAULT_ROUTE_WAYPOINTS, {
+    const plannedLine = L.polyline(routeWaypoints, {
       color: '#cbd5e1',
-      weight: 6,
-      opacity: 0.8,
+      weight: 5,
+      opacity: 0.85,
       dashArray: '8, 8',
       lineCap: 'round'
     }).addTo(map);
+    plannedPolylineRef.current = plannedLine;
 
     // 2. Traveled Route Polyline (Purple Glow)
     const completedLine = L.polyline([startPoint, startPoint], {
@@ -101,16 +165,15 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
             </svg>
           </div>
           <div style="background: white; border: 1px solid #e2e8f0; font-size: 10px; font-weight: 800; color: #581c87; padding: 2px 8px; border-radius: 9999px; margin-top: 3px; white-space: nowrap; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-            Tikathali Hub
+            Aone Kirana Store
           </div>
         </div>
       `,
       iconSize: [0, 0]
     });
-    L.marker(startPoint, { icon: storeIcon, zIndexOffset: 50 }).addTo(map);
+    storeMarkerRef.current = L.marker(startPoint, { icon: storeIcon, zIndexOffset: 50 }).addTo(map);
 
     // 4. Customer Home Destination Marker
-    const customerAddressLabel = order.deliveryAddress || 'Tikathali, Lalitpur';
     const homeIcon = L.divIcon({
       className: 'custom-home-marker',
       html: `
@@ -128,16 +191,14 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
       `,
       iconSize: [0, 0]
     });
-    L.marker(endPoint, { icon: homeIcon, zIndexOffset: 50 }).addTo(map);
+    homeMarkerRef.current = L.marker(endPoint, { icon: homeIcon, zIndexOffset: 50 }).addTo(map);
 
     // 5. Animated Moving Rider Scooter Marker
     const riderIcon = L.divIcon({
       className: 'custom-rider-marker',
       html: `
         <div id="live-rider-pin" style="position: relative; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%);">
-          <!-- Pulsing Radar Halo -->
           <div style="position: absolute; inset: -4px; border-radius: 9999px; background-color: rgba(147, 51, 234, 0.35); animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
-          <!-- Scooter Box -->
           <div style="position: relative; width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #7e22ce, #a855f7); color: white; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(126, 34, 206, 0.6); border: 2.5px solid white;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="18.5" cy="17.5" r="3.5"></circle>
@@ -145,10 +206,6 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
               <circle cx="15" cy="5" r="1"></circle>
               <path d="M12 17.5V14l-3-3 4-3 2 3h2"></path>
             </svg>
-          </div>
-          <!-- Speed Tag -->
-          <div style="position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); background-color: #1e1b4b; color: #f3e8ff; font-size: 9px; font-weight: 800; padding: 1px 6px; border-radius: 6px; white-space: nowrap; border: 1px solid #7e22ce;">
-            28 km/h
           </div>
         </div>
       `,
@@ -159,7 +216,7 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
     riderMarkerRef.current = riderMarker;
 
     // Fit bounds nicely to display entire route
-    map.fitBounds(L.latLngBounds(DEFAULT_ROUTE_WAYPOINTS), {
+    map.fitBounds(L.latLngBounds([startPoint, endPoint]), {
       padding: [45, 45],
       maxZoom: 16
     });
@@ -168,18 +225,36 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
       map.remove();
       mapInstanceRef.current = null;
     };
-  }, []);
+  }, [shopCoords[0], shopCoords[1], customerCoords[0], customerCoords[1]]);
+
+  // Update planned polyline and bounds when OSRM road route arrives
+  useEffect(() => {
+    setWaypointIndex(0);
+    setProgress(0.05);
+    setIsArrived(false);
+    if (plannedPolylineRef.current) {
+      plannedPolylineRef.current.setLatLngs(routeWaypoints);
+    }
+    if (mapInstanceRef.current && routeWaypoints.length >= 2) {
+      mapInstanceRef.current.fitBounds(L.latLngBounds(routeWaypoints), {
+        padding: [45, 45],
+        maxZoom: 16
+      });
+    }
+  }, [routeWaypoints]);
 
   // Real-Time Rider Movement Animation Loop
   useEffect(() => {
-    const totalWaypoints = DEFAULT_ROUTE_WAYPOINTS.length;
+    const totalWaypoints = routeWaypoints.length;
+    if (totalWaypoints < 2) return;
+
+    const stepIncrement = totalWaypoints > 10 ? 0.35 : 0.05;
 
     const interval = setInterval(() => {
       setProgress(prevProgress => {
-        const nextProgress = prevProgress + 0.05;
+        const nextProgress = prevProgress + stepIncrement;
 
         if (nextProgress >= 1) {
-          // Advance to next waypoint
           setWaypointIndex(prevIndex => {
             const nextIndex = prevIndex + 1;
             if (nextIndex >= totalWaypoints - 1) {
@@ -187,7 +262,7 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
               setDistanceRemaining('0 m');
               setEtaMinutes(0);
               setRiderSpeed(0);
-              return totalWaypoints - 2; // Keep at final segment
+              return Math.max(0, totalWaypoints - 2);
             }
             return nextIndex;
           });
@@ -199,56 +274,51 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
     }, 450);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [routeWaypoints.length]);
 
   // Calculate live position based on waypointIndex and progress
   useEffect(() => {
-    if (isArrived) return;
+    if (isArrived || routeWaypoints.length < 2) return;
 
-    const p1 = DEFAULT_ROUTE_WAYPOINTS[waypointIndex];
-    const p2 = DEFAULT_ROUTE_WAYPOINTS[waypointIndex + 1] || p1;
+    const safeIdx = Math.min(waypointIndex, routeWaypoints.length - 2);
+    const p1 = routeWaypoints[safeIdx];
+    const p2 = routeWaypoints[safeIdx + 1] || p1;
 
-    // Linear interpolation between p1 and p2
     const lat = p1[0] + (p2[0] - p1[0]) * progress;
     const lng = p1[1] + (p2[1] - p1[1]) * progress;
     currentCoords.current = [lat, lng];
 
-    // Update Rider Marker position
     if (riderMarkerRef.current) {
       riderMarkerRef.current.setLatLng([lat, lng]);
     }
 
-    // Update completed path polyline
     if (completedPolylineRef.current) {
-      const traveledPoints = DEFAULT_ROUTE_WAYPOINTS.slice(0, waypointIndex + 1);
+      const traveledPoints = routeWaypoints.slice(0, safeIdx + 1);
       traveledPoints.push([lat, lng]);
       completedPolylineRef.current.setLatLngs(traveledPoints);
     }
 
-    // Dynamic distance & ETA calculation
-    const totalSegments = DEFAULT_ROUTE_WAYPOINTS.length - 1;
-    const currentFraction = (waypointIndex + progress) / totalSegments;
+    const totalSegments = Math.max(1, routeWaypoints.length - 1);
+    const currentFraction = (safeIdx + progress) / totalSegments;
     const remainingFraction = Math.max(0, 1 - currentFraction);
 
-    const remKm = (remainingFraction * 1.8).toFixed(1);
+    const remKm = (remainingFraction * totalRouteKm).toFixed(1);
     if (parseFloat(remKm) < 1.0) {
       setDistanceRemaining(`${Math.round(parseFloat(remKm) * 1000)} m`);
     } else {
       setDistanceRemaining(`${remKm} km`);
     }
 
-    const calculatedEta = Math.ceil(remainingFraction * 14);
+    const calculatedEta = Math.ceil(remainingFraction * baseEtaMins);
     setEtaMinutes(Math.max(1, calculatedEta));
 
-    // Slight realistic fluctuation in speed (24 - 34 km/h)
     const simulatedSpeed = Math.floor(25 + Math.sin(Date.now() / 1500) * 6);
     setRiderSpeed(simulatedSpeed);
 
-    // Auto-center map if enabled
     if (isAutoCentering && mapInstanceRef.current) {
       mapInstanceRef.current.panTo([lat, lng], { animate: true, duration: 0.4 });
     }
-  }, [waypointIndex, progress, isAutoCentering, isArrived]);
+  }, [waypointIndex, progress, isAutoCentering, isArrived, routeWaypoints, totalRouteKm, baseEtaMins]);
 
   const handleCenterRider = () => {
     setIsAutoCentering(true);
@@ -259,8 +329,8 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
 
   const handleFitRoute = () => {
     setIsAutoCentering(false);
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.fitBounds(L.latLngBounds(DEFAULT_ROUTE_WAYPOINTS), {
+    if (mapInstanceRef.current && routeWaypoints.length >= 2) {
+      mapInstanceRef.current.fitBounds(L.latLngBounds(routeWaypoints), {
         padding: [45, 45],
         animate: true
       });
@@ -346,30 +416,37 @@ export const LiveDeliveryMap: React.FC<LiveDeliveryMapProps> = ({ order }) => {
         <div className="flex items-center justify-between bg-white p-3 rounded-2xl border border-slate-200/90 shadow-xs">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-brand-700 to-purple-600 text-white font-black text-sm flex items-center justify-center shadow-xs flex-shrink-0">
-              {order.riderName ? order.riderName.slice(0, 2).toUpperCase() : 'BT'}
+              {(order.deliveryPerson?.name || order.riderName || 'RD')
+                .split(' ')
+                .map(n => n[0])
+                .join('')
+                .slice(0, 2)
+                .toUpperCase()}
             </div>
             <div>
               <div className="flex items-center gap-1.5">
                 <h4 className="text-xs sm:text-sm font-bold text-slate-900">
-                  {order.riderName || 'Bikash Tamang'}
+                  {order.deliveryPerson?.name || order.riderName}
                 </h4>
                 <span className="text-[9px] bg-purple-100 text-brand-800 font-extrabold px-1.5 py-0.2 rounded">
                   Verified Rider
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium">
-                Scooter: Ba 98 Pa 4321 • Tikathali Zone
+                {order.deliveryPerson?.vehicle || 'Delivery Scooter'} • {order.assignedStore?.storeName || 'Tikathali Zone'}
               </p>
             </div>
           </div>
 
-          <a
-            href={`tel:${order.riderPhone || '9841000000'}`}
-            className="px-3.5 py-2 bg-brand-700 hover:bg-brand-800 active:scale-95 transition text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
-          >
-            <Phone className="w-3.5 h-3.5" />
-            <span>Call Rider</span>
-          </a>
+          {(order.deliveryPerson?.phone || order.riderPhone) && (
+            <a
+              href={`tel:${order.deliveryPerson?.phone || order.riderPhone}`}
+              className="px-3.5 py-2 bg-brand-700 hover:bg-brand-800 active:scale-95 transition text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-sm"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>Call Rider</span>
+            </a>
+          )}
         </div>
 
         {/* Delivery OTP Security Verification Card */}

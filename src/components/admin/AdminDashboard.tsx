@@ -100,8 +100,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, initial
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
 
-  const { orders } = useOrders();
-  const pendingOrdersCount = orders.filter(o => o.status !== 'Delivered').length;
+  const { orders, products } = useOrders();
+  const pendingOrdersCount = orders.filter(o => o.status !== 'Delivered' && o.status !== 'Cancelled').length;
+  const lowStockCount = products.filter(p => !p.inStock).length;
 
   // Sync route on mount & popstate
   useEffect(() => {
@@ -144,7 +145,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, initial
           onCloseMobile={() => setIsMobileMenuOpen(false)}
           onExitToStorefront={handleExitStorefront}
           ordersBadgeCount={pendingOrdersCount}
-          lowStockBadgeCount={6}
+          lowStockBadgeCount={lowStockCount}
         />
 
         {/* 2. MAIN CONTENT WRAPPER */}
@@ -155,7 +156,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, initial
             onExitToStorefront={handleExitStorefront}
             searchQuery={globalSearch}
             onSearchChange={setGlobalSearch}
-            unreadNotificationsCount={3}
+            unreadNotificationsCount={0}
           />
 
           {/* SCROLLABLE MAIN DASHBOARD CONTENT */}

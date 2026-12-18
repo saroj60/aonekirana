@@ -136,6 +136,15 @@ class AdminAuthService {
 
     if (token && userJson) {
       try {
+        // Check JWT expiry if payload contains exp
+        const parts = token.split('.');
+        if (parts.length === 3) {
+          const payload = JSON.parse(atob(parts[1]));
+          if (payload?.exp && Date.now() > payload.exp) {
+            this.logout();
+            return { token: null, user: null };
+          }
+        }
         const user = JSON.parse(userJson) as AdminUser;
         if (user.role === 'admin') {
           return { token, user };

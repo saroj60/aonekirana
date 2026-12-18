@@ -31,7 +31,7 @@ export const RiderEarningsView: React.FC<RiderEarningsViewProps> = ({ rider }) =
 
   const totalDelivered = history.filter(h => h.deliveryStatus === 'Delivered').length || rider.completedDeliveries;
   const estimatedEarnings = totalDelivered * 45; // Rs. 45 per delivery base partner compensation
-  const todayEarnings = (todayTrips.length || 3) * 45;
+  const todayEarnings = todayTrips.length * 45;
 
   return (
     <div className="space-y-4">
@@ -42,7 +42,7 @@ export const RiderEarningsView: React.FC<RiderEarningsViewProps> = ({ rider }) =
             Today's Trips
           </span>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="text-2xl font-black text-slate-900">{todayTrips.length || 3}</span>
+            <span className="text-2xl font-black text-slate-900">{todayTrips.length}</span>
             <span className="text-xs font-semibold text-emerald-600">Delivered</span>
           </div>
           <span className="text-[10px] text-slate-500 block mt-1">Tikathali local routes</span>

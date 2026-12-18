@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { DeliveryOrder, DeliveryPerson, deliveryService } from '../../services/deliveryService';
+import { realtimeService } from '../../services/realtimeService';
 import { Package, MapPin, Banknote, CreditCard, ArrowRight, RefreshCw, CheckCircle2, Clock, Sparkles } from 'lucide-react';
 
 interface RiderClaimOrdersViewProps {
@@ -25,6 +26,19 @@ export const RiderClaimOrdersView: React.FC<RiderClaimOrdersViewProps> = ({ ride
 
   useEffect(() => {
     loadClaimableOrders();
+
+    const unsubscribe = realtimeService.subscribe((msg) => {
+      if (
+        msg.type === 'ORDER_CREATED' ||
+        msg.type === 'ORDER_STATUS_CHANGED' ||
+        msg.type === 'RIDER_ASSIGNED' ||
+        msg.type === 'DELIVERY_STATUS_CHANGED'
+      ) {
+        loadClaimableOrders();
+      }
+    });
+
+    return () => unsubscribe();
   }, [rider.id]);
 
   const handleClaim = async (order: DeliveryOrder) => {

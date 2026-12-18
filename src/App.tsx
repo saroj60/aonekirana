@@ -36,21 +36,29 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 import { DesktopHeader } from './components/desktop/DesktopHeader';
 import { DesktopLeftSidebar, DesktopNav } from './components/desktop/DesktopLeftSidebar';
 import { DesktopRightCart } from './components/desktop/DesktopRightCart';
-import { Bike, Navigation, Package, ShoppingBag, X, Clock } from 'lucide-react';
+import { Bike, Navigation, Package, ShoppingBag, X, Clock, Smartphone, Monitor } from 'lucide-react';
 import { Product, Order } from './data/mockData';
 
 const MainApp: React.FC = () => {
   // Responsive screen detection (Mobile < 1024px, Desktop >= 1024px)
-  const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() => {
+  const [isViewportMobile, setIsViewportMobile] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       return window.innerWidth < 1024;
     }
     return false;
   });
+  const [viewModeOverride, setViewModeOverride] = useState<'auto' | 'mobile' | 'desktop'>('auto');
+
+  const isMobileScreen =
+    viewModeOverride === 'mobile'
+      ? true
+      : viewModeOverride === 'desktop'
+      ? false
+      : isViewportMobile;
 
   React.useEffect(() => {
     const handleResize = () => {
-      setIsMobileScreen(window.innerWidth < 1024);
+      setIsViewportMobile(window.innerWidth < 1024);
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
@@ -111,7 +119,7 @@ const MainApp: React.FC = () => {
   }, [isMobileScreen, activeNav]);
 
   const { activeOrder, setActiveOrder, isAdminMode, setIsAdminMode, products, orders } = useOrders();
-  const { isAuthModalOpen, setIsAuthModalOpen } = useAuth();
+  const { user, profile, isAuthModalOpen, setIsAuthModalOpen } = useAuth();
 
   // Auto-detect /admin path or hash on initial load
   React.useEffect(() => {
@@ -220,15 +228,29 @@ const MainApp: React.FC = () => {
     }
   };
 
-  const currentTracking = trackingOrder || activeOrder;
+  const rawTracking = trackingOrder || activeOrder;
+  const currentTracking = rawTracking
+    ? orders.find(o => o.id === rawTracking.id) || rawTracking
+    : null;
 
-  // Active ongoing order placed by the customer (Placed, Packed, or Out for Delivery)
+  // Scope live order tracking strictly to the signed-in customer or guest phone
+  const activeCustomerPhone = (profile?.phone || localStorage.getItem('aone_customer_phone') || '')
+    .replace(/\D/g, '')
+    .slice(-10);
+
+  const isOwnOrder = (o: Order) => {
+    if (user?.id && (o as any).userId === user.id) return true;
+    const orderPhone = (o.customerPhone || '').replace(/\D/g, '').slice(-10);
+    return Boolean(activeCustomerPhone && orderPhone && activeCustomerPhone === orderPhone);
+  };
+
+  // Active ongoing order placed by the current customer
   const liveOrder =
     activeOrder && activeOrder.status !== 'Delivered' && activeOrder.status !== 'Cancelled'
       ? activeOrder
       : orders.find(
           o =>
-            o.id !== 'ord-101' &&
+            isOwnOrder(o) &&
             o.status !== 'Delivered' &&
             o.status !== 'Cancelled'
         );
@@ -567,7 +589,7 @@ const MainApp: React.FC = () => {
 
       {/* Global Modals & Drawers */}
       <CartDrawer />
-      <LocationModal />
+      {!isAdminMode && <LocationModal />}
       <NotificationsModal />
 
       {selectedProduct && (
@@ -595,8 +617,8 @@ const MainApp: React.FC = () => {
         />
       )}
 
-      {/* Floating Bottom Cart Pill (Zepto / Blinkit style with product logos & count) */}
-      {!currentTracking && !isAdminMode && !isCheckoutOpen && (
+      {/* Floating Bottom Cart Pill (Mobile only; desktop uses DesktopRightCart) */}
+      {isMobileScreen && !currentTracking && !isAdminMode && !isCheckoutOpen && (
         <FloatingCartBar
           isCategoryPageOpen={
             isFruitsVegPageOpen ||
@@ -613,9 +635,13 @@ const MainApp: React.FC = () => {
         />
       )}
 
-      {/* Floating Active Order Live Tracker Bar (Only appears after placing an order) */}
+      {/* Floating Active Order Live Tracker Bar (Only appears for the current user's active order) */}
       {!currentTracking && !isAdminMode && liveOrder && liveOrder.id !== dismissedOrderId && (
-        <div className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-lg w-[94%] sm:w-auto animate-fadeIn">
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-40 animate-fadeIn ${
+            isMobileScreen ? 'bottom-20 w-[94%] max-w-md' : 'bottom-6 w-auto max-w-lg'
+          }`}
+        >
           <div className="relative w-full sm:w-auto bg-slate-900/95 hover:bg-slate-900 text-white pl-3.5 pr-3 py-2.5 rounded-2xl shadow-2xl border border-purple-500/40 backdrop-blur-md flex items-center justify-between gap-3 sm:gap-4 transition">
             {/* Dismiss 'X' Button */}
             <button
@@ -724,6 +750,34 @@ const MainApp: React.FC = () => {
 
       {isAuthModalOpen && (
         <AuthModal onClose={() => setIsAuthModalOpen(false)} />
+      )}
+
+      {/* Floating Mobile / Desktop View Toggle Button (for testing) */}
+      {!isAdminMode && (
+        <button
+          type="button"
+          onClick={() =>
+            setViewModeOverride(prev => {
+              const currentlyMobile =
+                prev === 'mobile' ? true : prev === 'desktop' ? false : isViewportMobile;
+              return currentlyMobile ? 'desktop' : 'mobile';
+            })
+          }
+          className="fixed bottom-5 left-5 z-50 flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-900/90 hover:bg-slate-900 text-white text-xs font-bold shadow-xl border border-slate-700/80 backdrop-blur-md transition active:scale-95"
+          title={isMobileScreen ? 'Switch to Desktop View' : 'Switch to Mobile View'}
+        >
+          {isMobileScreen ? (
+            <>
+              <Monitor className="w-4 h-4 text-emerald-400" />
+              <span>Desktop View</span>
+            </>
+          ) : (
+            <>
+              <Smartphone className="w-4 h-4 text-purple-400" />
+              <span>Mobile View</span>
+            </>
+          )}
+        </button>
       )}
     </div>
   );

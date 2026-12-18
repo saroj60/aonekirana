@@ -31,6 +31,7 @@ import {
   OrderDeliveryStatus
 } from '../../../services/deliveryService';
 import { AddRiderModal } from '../delivery/AddRiderModal';
+import { realtimeService } from '../../../services/realtimeService';
 import { DispatchOrderModal } from '../delivery/DispatchOrderModal';
 import { ZoneSettingsModal } from '../delivery/ZoneSettingsModal';
 
@@ -88,6 +89,19 @@ export const DeliveryView: React.FC = () => {
 
   useEffect(() => {
     fetchData();
+
+    const unsubscribe = realtimeService.subscribe((msg) => {
+      if (
+        msg.type === 'ORDER_CREATED' ||
+        msg.type === 'ORDER_STATUS_CHANGED' ||
+        msg.type === 'RIDER_ASSIGNED' ||
+        msg.type === 'DELIVERY_STATUS_CHANGED'
+      ) {
+        fetchData();
+      }
+    });
+
+    return () => unsubscribe();
   }, []);
 
   // Filtered deliveries list

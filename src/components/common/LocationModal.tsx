@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { X, MapPin, Check, Navigation, Sparkles, AlertCircle, Compass, ShieldCheck, CheckCircle2 } from 'lucide-react';
 import { useLocation, DeliveryLocation, isRealAddress } from '../../context/LocationContext';
 import { API_BASE_URL } from '../../config/api';
+import { loadGoogleMaps } from '../../services/googleMapsLoader';
 
 const POPULAR_NEIGHBORHOODS = [
   { name: 'Tikathali Chowk', address: 'Ward 5, Tikathali Chowk, Mahalaxmi, Lalitpur', lat: 27.6616, lon: 85.3532 },
@@ -32,6 +33,8 @@ export const LocationModal: React.FC = () => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const markerRef = useRef<L.Marker | null>(null);
+  const googleMapRef = useRef<google.maps.Map | null>(null);
+  const googleMarkerRef = useRef<google.maps.Marker | null>(null);
 
   // Sync state whenever modal opens or selectedLocation changes
   useEffect(() => {
@@ -80,17 +83,25 @@ export const LocationModal: React.FC = () => {
               components.find((c: any) => c.types?.includes(type))?.long_name || '';
 
             const route = getComp('route');
+            const premise = getComp('premise') || getComp('point_of_interest') || getComp('establishment');
             const sublocality =
-              getComp('sublocality_level_1') || getComp('sublocality') || getComp('neighborhood');
+              getComp('sublocality_level_2') ||
+              getComp('sublocality_level_1') ||
+              getComp('sublocality') ||
+              getComp('neighborhood');
             const locality = getComp('locality') || getComp('administrative_area_level_2');
             const landmarkComp =
               getComp('point_of_interest') || getComp('establishment') || getComp('premise');
 
-            const parts = [route, sublocality, locality].filter(Boolean);
+            const parts = [premise, route, sublocality, locality].filter(Boolean);
+            const formattedClean = (preferred.formatted_address || '')
+              .replace(/,\s*\d{5}\s*,?\s*Nepal$/i, '')
+              .replace(/,\s*Nepal$/i, '')
+              .trim();
             const cleanAddress =
-              parts.length > 0
+              route || premise
                 ? parts.join(', ')
-                : (preferred.formatted_address || '').replace(/,\s*Nepal$/i, '');
+                : formattedClean || parts.join(', ');
 
             if (cleanAddress && isRealAddress(cleanAddress)) {
               setAddress(cleanAddress);
@@ -197,20 +208,84 @@ export const LocationModal: React.FC = () => {
     return fallbackArea;
   };
 
-  // Initialize interactive OpenStreetMap Leaflet map when modal is open
+  // Initialize interactive Google Map (with OpenStreetMap Leaflet fallback if key unavailable)
   useEffect(() => {
     if (!isLocationModalOpen) return;
 
-    const timer = setTimeout(() => {
-      if (!mapContainerRef.current) return;
+    let cancelled = false;
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const timer = setTimeout(async () => {
+      if (!mapContainerRef.current || cancelled) return;
+
+      const initialLat = coords?.lat || 27.6616;
+      const initialLon = coords?.lon || 85.3532;
+
+      const googleKey =
+        (typeof window !== 'undefined' && localStorage.getItem('aone_google_maps_api_key')) ||
+        import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
+        '';
+
+      if (googleKey && googleKey.trim().length > 10) {
+        try {
+          await loadGoogleMaps(googleKey.trim());
+          if (cancelled || !mapContainerRef.current) return;
+
+          if (mapInstanceRef.current) {
+            mapInstanceRef.current.remove();
+            mapInstanceRef.current = null;
+          }
+
+          const gMap = new google.maps.Map(mapContainerRef.current, {
+            center: { lat: initialLat, lng: initialLon },
+            zoom: coords ? 16 : 14,
+            mapTypeId: google.maps.MapTypeId.ROADMAP,
+            disableDefaultUI: true,
+            zoomControl: true,
+            zoomControlOptions: {
+              position: google.maps.ControlPosition.RIGHT_TOP
+            }
+          });
+          googleMapRef.current = gMap;
+
+          const gMarker = new google.maps.Marker({
+            position: { lat: initialLat, lng: initialLon },
+            map: gMap,
+            draggable: true,
+            title: 'Delivery Location'
+          });
+          googleMarkerRef.current = gMarker;
+
+          gMap.addListener('click', (e: google.maps.MapMouseEvent) => {
+            if (!e.latLng) return;
+            const lat = e.latLng.lat();
+            const lng = e.latLng.lng();
+            setCoords({ lat, lon: lng });
+            gMarker.setPosition({ lat, lng });
+            reverseGeocode(lat, lng);
+          });
+
+          gMarker.addListener('dragend', () => {
+            const pos = gMarker.getPosition();
+            if (!pos) return;
+            const lat = pos.lat();
+            const lng = pos.lng();
+            setCoords({ lat, lon: lng });
+            reverseGeocode(lat, lng);
+          });
+
+          return;
+        } catch (err) {
+          console.warn('Google Maps picker fallback to Leaflet:', err);
+        }
+      }
+
+      if (cancelled || !mapContainerRef.current) return;
 
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
       }
-
-      const initialLat = coords?.lat || 27.6616;
-      const initialLon = coords?.lon || 85.3532;
 
       const map = L.map(mapContainerRef.current, {
         center: [initialLat, initialLon],
@@ -221,7 +296,6 @@ export const LocationModal: React.FC = () => {
 
       mapInstanceRef.current = map;
 
-      // OpenStreetMap standard tile layer
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
         attribution: '&copy; OpenStreetMap'
@@ -229,7 +303,6 @@ export const LocationModal: React.FC = () => {
 
       L.control.zoom({ position: 'topright' }).addTo(map);
 
-      // Custom delivery pin icon
       const pinIcon = L.divIcon({
         className: 'custom-osm-pin',
         html: `
@@ -253,7 +326,6 @@ export const LocationModal: React.FC = () => {
 
       markerRef.current = marker;
 
-      // Map click handler to place pin & reverse geocode
       map.on('click', (e: L.LeafletMouseEvent) => {
         const { lat, lng } = e.latlng;
         setCoords({ lat, lon: lng });
@@ -261,7 +333,6 @@ export const LocationModal: React.FC = () => {
         reverseGeocode(lat, lng);
       });
 
-      // Marker drag handler
       marker.on('dragend', () => {
         const pos = marker.getLatLng();
         setCoords({ lat: pos.lat, lon: pos.lng });
@@ -269,17 +340,19 @@ export const LocationModal: React.FC = () => {
       });
 
       map.invalidateSize();
+      resizeTimer = setTimeout(() => {
+        if (mapInstanceRef.current) {
+          mapInstanceRef.current.invalidateSize();
+        }
+      }, 350);
     }, 120);
 
-    const resizeTimer = setTimeout(() => {
-      if (mapInstanceRef.current) {
-        mapInstanceRef.current.invalidateSize();
-      }
-    }, 350);
-
     return () => {
+      cancelled = true;
       clearTimeout(timer);
-      clearTimeout(resizeTimer);
+      if (resizeTimer) clearTimeout(resizeTimer);
+      googleMapRef.current = null;
+      googleMarkerRef.current = null;
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove();
         mapInstanceRef.current = null;
@@ -297,7 +370,7 @@ export const LocationModal: React.FC = () => {
 
     try {
       // Tier 1: Browser GPS (requires HTTPS or localhost)
-      const tryGps = (): Promise<{ lat: number; lon: number; error?: string }> => {
+      const tryGps = (): Promise<{ lat: number; lon: number; accuracy?: number; error?: string }> => {
         return new Promise((resolve) => {
           if (!('geolocation' in navigator)) {
             resolve({ lat: 0, lon: 0, error: 'unsupported' });
@@ -312,42 +385,78 @@ export const LocationModal: React.FC = () => {
             (pos) => {
               resolve({
                 lat: pos.coords.latitude,
-                lon: pos.coords.longitude
+                lon: pos.coords.longitude,
+                accuracy: Math.round(pos.coords.accuracy)
               });
             },
             (err) => {
-              console.warn('Browser GPS notice (fast):', err.code, err.message);
+              console.warn('Browser GPS notice (high-acc):', err.code, err.message);
               // Do not retry if user explicitly denied permission
               if (err.code === 1) {
                 resolve({ lat: 0, lon: 0, error: 'permission_denied' });
                 return;
               }
-              // High accuracy fallback attempt for timeout/unavailable
+              // Coarse/cached fallback if high-accuracy GPS times out on desktop
               navigator.geolocation.getCurrentPosition(
                 (pos2) => {
                   resolve({
                     lat: pos2.coords.latitude,
-                    lon: pos2.coords.longitude
+                    lon: pos2.coords.longitude,
+                    accuracy: Math.round(pos2.coords.accuracy)
                   });
                 },
                 (err2) => {
-                  console.warn('Browser GPS notice (high-acc):', err2.code, err2.message);
+                  console.warn('Browser GPS notice (fallback):', err2.code, err2.message);
                   resolve({
                     lat: 0,
                     lon: 0,
                     error: err2.code === 1 ? 'permission_denied' : 'unavailable'
                   });
                 },
-                { enableHighAccuracy: true, timeout: 7000, maximumAge: 60000 }
+                { enableHighAccuracy: false, timeout: 5000, maximumAge: 30000 }
               );
             },
-            { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
           );
         });
       };
 
       // Tier 2: IP Network Geolocation (with timeouts and secondary fallback)
       const tryIp = async (): Promise<{ lat: number; lon: number } | null> => {
+        const googleKey =
+          (typeof window !== 'undefined' && localStorage.getItem('aone_google_maps_api_key')) ||
+          import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
+          '';
+
+        // 0. Try Google Geolocation API first when key is configured
+        if (googleKey && googleKey.trim().length > 10) {
+          try {
+            const controller = new AbortController();
+            const id = setTimeout(() => controller.abort(), 4500);
+            const gGeoRes = await fetch(
+              `https://www.googleapis.com/geolocation/v1/geolocate?key=${encodeURIComponent(googleKey.trim())}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ considerIp: true }),
+                signal: controller.signal
+              }
+            );
+            clearTimeout(id);
+            if (gGeoRes.ok) {
+              const gGeoData = await gGeoRes.json();
+              if (gGeoData?.location?.lat && gGeoData?.location?.lng) {
+                return {
+                  lat: Number(gGeoData.location.lat),
+                  lon: Number(gGeoData.location.lng)
+                };
+              }
+            }
+          } catch (e) {
+            console.warn('Google Geolocation notice:', e);
+          }
+        }
+
         const fetchWithTimeout = async (url: string, ms = 4000) => {
           const controller = new AbortController();
           const id = setTimeout(() => controller.abort(), ms);
@@ -389,13 +498,17 @@ export const LocationModal: React.FC = () => {
       let targetLat = 27.6616;
       let targetLon = 85.3532;
       let detectionMethod = 'Tikathali Hub';
+      let gpsAccuracyMeters: number | undefined;
 
       // 1. Try GPS
       const gpsResult = await tryGps();
       if (!gpsResult.error && gpsResult.lat && gpsResult.lon) {
         targetLat = gpsResult.lat;
         targetLon = gpsResult.lon;
-        detectionMethod = 'Device GPS';
+        gpsAccuracyMeters = gpsResult.accuracy;
+        detectionMethod = gpsResult.accuracy && gpsResult.accuracy > 500
+          ? `Network/Wi-Fi (±${(gpsResult.accuracy / 1000).toFixed(1)} km)`
+          : `Device GPS (±${gpsResult.accuracy || '?'} m)`;
       } else {
         // 2. Try IP
         if (gpsResult.error === 'permission_denied') {
@@ -415,13 +528,74 @@ export const LocationModal: React.FC = () => {
 
       setCoords({ lat: targetLat, lon: targetLon });
 
-      if (mapInstanceRef.current && markerRef.current) {
+      if (googleMapRef.current && googleMarkerRef.current) {
+        googleMapRef.current.panTo({ lat: targetLat, lng: targetLon });
+        googleMapRef.current.setZoom(16);
+        googleMarkerRef.current.setPosition({ lat: targetLat, lng: targetLon });
+      } else if (mapInstanceRef.current && markerRef.current) {
         mapInstanceRef.current.flyTo([targetLat, targetLon], 16, { duration: 1 });
         markerRef.current.setLatLng([targetLat, targetLon]);
       }
 
-      setGpsMessage(`Resolving street & area (${detectionMethod})...`);
-      await reverseGeocode(targetLat, targetLon);
+      setGpsMessage(
+        detectionMethod === 'Network IP' || (gpsAccuracyMeters && gpsAccuracyMeters > 500)
+          ? `Low-accuracy ${detectionMethod} — drag pin for exact doorstep...`
+          : `Resolving street & area (${detectionMethod})...`
+      );
+      const resolved = await reverseGeocode(targetLat, targetLon);
+      if (resolved && (detectionMethod === 'Network IP' || (gpsAccuracyMeters && gpsAccuracyMeters > 500))) {
+        setGpsMessage(`${resolved} (${detectionMethod} — drag pin to adjust)`);
+      }
+    } finally {
+      setIsDetectingGps(false);
+    }
+  };
+
+  // Search typed address via Google Geocoding API and snap pin
+  const handleLocateTypedAddress = async () => {
+    const query = address.trim();
+    if (!query) return;
+    const googleKey =
+      (typeof window !== 'undefined' && localStorage.getItem('aone_google_maps_api_key')) ||
+      import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
+      '';
+    if (!googleKey || googleKey.trim().length < 10) return;
+
+    setIsDetectingGps(true);
+    setGpsStatus('detecting');
+    setGpsMessage('Finding address on Google Maps...');
+    try {
+      const res = await fetch(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(query)}&region=np&key=${encodeURIComponent(googleKey.trim())}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const result = data?.results?.[0];
+        if (result?.geometry?.location) {
+          const lat = Number(result.geometry.location.lat);
+          const lon = Number(result.geometry.location.lng);
+          setCoords({ lat, lon });
+          if (result.formatted_address) {
+            setAddress(result.formatted_address);
+          }
+          if (googleMapRef.current && googleMarkerRef.current) {
+            googleMapRef.current.panTo({ lat, lng: lon });
+            googleMapRef.current.setZoom(16);
+            googleMarkerRef.current.setPosition({ lat, lng: lon });
+          } else if (mapInstanceRef.current && markerRef.current) {
+            mapInstanceRef.current.flyTo([lat, lon], 16, { duration: 0.8 });
+            markerRef.current.setLatLng([lat, lon]);
+          }
+          setGpsStatus('success');
+          setGpsMessage('Pin moved to your searched address');
+          return;
+        }
+      }
+      setGpsStatus('error');
+      setGpsMessage('Could not find that address. Try dragging the map pin.');
+    } catch {
+      setGpsStatus('error');
+      setGpsMessage('Address search failed. Try dragging the map pin.');
     } finally {
       setIsDetectingGps(false);
     }
@@ -431,7 +605,11 @@ export const LocationModal: React.FC = () => {
   const handleSelectNeighborhood = (hood: typeof POPULAR_NEIGHBORHOODS[0]) => {
     setAddress(hood.address);
     setCoords({ lat: hood.lat, lon: hood.lon });
-    if (mapInstanceRef.current && markerRef.current) {
+    if (googleMapRef.current && googleMarkerRef.current) {
+      googleMapRef.current.panTo({ lat: hood.lat, lng: hood.lon });
+      googleMapRef.current.setZoom(16);
+      googleMarkerRef.current.setPosition({ lat: hood.lat, lng: hood.lon });
+    } else if (mapInstanceRef.current && markerRef.current) {
       mapInstanceRef.current.flyTo([hood.lat, hood.lon], 16, { duration: 0.8 });
       markerRef.current.setLatLng([hood.lat, hood.lon]);
     }
@@ -524,7 +702,7 @@ export const LocationModal: React.FC = () => {
                 {isDetectingGps ? 'Detecting Location...' : 'Detect your current location'}
               </span>
               <span className="text-[11px] text-purple-200 font-normal block truncate">
-                {isDetectingGps ? 'Reading GPS / Network coordinates' : 'Auto-detect your location with GPS & OpenStreetMap'}
+                {isDetectingGps ? 'Reading GPS / Google Maps coordinates' : 'Auto-detect your location with GPS & Google Maps'}
               </span>
             </div>
           </div>
@@ -553,7 +731,7 @@ export const LocationModal: React.FC = () => {
           <div className="bg-slate-50 border-b border-slate-200/80 px-3 py-1.5 flex items-center justify-between text-[11px] font-bold text-slate-600">
             <div className="flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5 text-brand-700" />
-              <span>Pin on OpenStreetMap</span>
+              <span>Pin on Google Maps</span>
             </div>
             <span className="text-[10px] text-brand-700 font-semibold bg-purple-100 px-2 py-0.5 rounded-full">
               Click map or drag pin
@@ -592,24 +770,35 @@ export const LocationModal: React.FC = () => {
               </span>
               <span className="text-[10px] text-slate-400 font-normal">Required</span>
             </label>
-            <div className="relative">
-              <input
-                type="text"
-                value={address}
-                onChange={e => setAddress(e.target.value)}
-                placeholder="e.g. Tikathali Ward 5, Mahalaxmi Municipality"
-                required
-                className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-700 transition"
-              />
-              {address && (
-                <button
-                  type="button"
-                  onClick={() => setAddress('')}
-                  className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+            <div className="relative flex gap-2">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  value={address}
+                  onChange={e => setAddress(e.target.value)}
+                  placeholder="e.g. Tikathali Ward 5, Mahalaxmi Municipality"
+                  required
+                  className="w-full pl-3.5 pr-8 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-200 focus:border-brand-700 transition"
+                />
+                {address && (
+                  <button
+                    type="button"
+                    onClick={() => setAddress('')}
+                    className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600 p-0.5"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleLocateTypedAddress}
+                disabled={!address.trim() || isDetectingGps}
+                className="px-3 py-2 bg-purple-50 hover:bg-purple-100 text-brand-800 border border-purple-200 rounded-2xl text-xs font-bold disabled:opacity-50 transition flex-shrink-0"
+                title="Find typed address on Google Maps"
+              >
+                Locate
+              </button>
             </div>
           </div>
 
@@ -679,7 +868,7 @@ export const LocationModal: React.FC = () => {
         {/* Footer Guarantee */}
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-400 font-medium">
           <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-          <span>OpenStreetMap & GPS active • Express delivery in 30–60 mins</span>
+          <span>Google Maps & GPS active • Express delivery in 30–60 mins</span>
         </div>
       </div>
     </div>

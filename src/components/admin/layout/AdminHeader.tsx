@@ -29,7 +29,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   onExitToStorefront,
   searchQuery,
   onSearchChange,
-  unreadNotificationsCount = 3
+  unreadNotificationsCount = 0
 }) => {
   const { adminUser, logout } = useAdminAuth();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -123,29 +123,13 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
             <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-slate-100 py-3 z-50 animate-fadeIn">
               <div className="px-4 pb-2 border-b border-slate-100 flex items-center justify-between">
                 <h4 className="text-xs font-bold text-slate-900">Store Notifications</h4>
-                <span className="text-[10px] font-bold text-brand-700 bg-brand-50 px-2 py-0.5 rounded-full">
-                  3 New
+                <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                  {unreadNotificationsCount} New
                 </span>
               </div>
               <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
-                <div className="p-3 hover:bg-slate-50 text-xs cursor-pointer">
-                  <p className="font-bold text-slate-900">New Order #AK-8925</p>
-                  <p className="text-slate-500 text-[11px]">Bipin Adhikari ordered 4 items (Rs. 1,450)</p>
-                  <span className="text-[9px] text-slate-400 mt-1 block">2 mins ago</span>
-                </div>
-                <div className="p-3 hover:bg-slate-50 text-xs cursor-pointer">
-                  <p className="font-bold text-amber-700 flex items-center gap-1">
-                    <span>⚠️ Low Stock Alert</span>
-                  </p>
-                  <p className="text-slate-500 text-[11px]">Fortune Sunflower Oil has only 3 units left</p>
-                  <span className="text-[9px] text-slate-400 mt-1 block">15 mins ago</span>
-                </div>
-                <div className="p-3 hover:bg-slate-50 text-xs cursor-pointer">
-                  <p className="font-bold text-emerald-700 flex items-center gap-1">
-                    <span>✅ Order Delivered</span>
-                  </p>
-                  <p className="text-slate-500 text-[11px]">Rider Bikash completed order #AK-8920</p>
-                  <span className="text-[9px] text-slate-400 mt-1 block">1 hour ago</span>
+                <div className="p-6 text-center text-xs text-slate-400">
+                  No new notifications
                 </div>
               </div>
             </div>
